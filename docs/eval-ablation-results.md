@@ -128,6 +128,36 @@ too tight to say anything about shaping beyond "it does not rescue a run that
 needs more iterations than the cap allows". The P-06 verdict stays: no
 measured benefit, no measured harm.
 
+## Fourth round: clearing of old tool results
+
+Prompted by a real Zed ACP session ("analisa project ini", 57 tool calls in two
+minutes) that re-globbed and re-read the same files, and said itself that
+earlier results had been cleared from context. Only the newest 6 tool results
+(`DEFAULT_KEEP_RECENT_TOOL_RESULTS`) are sent verbatim; older ones become
+"[Cleared: ... Re-run the tool if you need this output.]" on every request,
+whatever the context size. New switch: `--disable result-clearing` keeps every
+result verbatim. New live task `survey-modules` (12 small modules, write a
+report from their headers and constants; a grep or a few reads is enough).
+
+Interleaved, 5 runs per side, same model; all runs passed.
+
+| | Clearing ON (shipped) | Clearing OFF |
+|---|---|---|
+| Iterations per run | 6, 10, 6, 21, 21 (median 10) | 8, 8, 7, 8, 12 (median 8) |
+| Tool calls per run | 7, 21, 9, 59, 54 (mean 30) | 18, 18, 19, 19, 23 (mean 19) |
+| Mean cost | $0.0092 | $0.0070 |
+| Mean wall time | 32 s | 21 s |
+
+A separate trigger run with clearing ON took 22 iterations and 56 tool calls,
+so 3 of 6 ON runs spiralled to 21+ iterations versus 0 of 5 OFF runs. The two
+long ON runs were the ones where budget shaping also fired. ON also had the
+cheapest runs (6 iterations), so the cost is in the tail, not the typical case.
+
+Reading: with a small window the model sometimes loses what it read and
+re-reads it, which is the pattern seen in the real session. Not established:
+that the same happens on other models or tasks, or what a larger window (or
+clearing only under context pressure) would do; n is small and one task.
+
 ## Next
 
 1. Inspect a `chain-hop` ON transcript after the first nudge to see what

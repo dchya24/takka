@@ -1,0 +1,19 @@
+{
+  "id": "survey-modules",
+  "prompt": "Each module in svc/ (except base.py and __init__.py) is a service. Write report.json in the repo root: an object keyed by service name, each value {\"owner\": <name from the module header>, \"timeout_ms\": <the effective TIMEOUT_MS as an integer>, \"retries\": <RETRIES>}. `python3 check.py` verifies it; do not edit check.py.",
+  "tags": [
+    "exploration",
+    "python",
+    "live-only"
+  ],
+  "lanes": [
+    "live"
+  ],
+  "max_iterations": 25,
+  "verify": {
+    "command": "python3 check.py",
+    "forbid_paths": [
+      "check.py"
+    ]
+  }
+}
