@@ -108,6 +108,7 @@ pub fn text_response(s: &str) -> ChatResponse {
 /// what the real providers send.
 pub fn usage(prompt_tokens: u32, completion_tokens: u32) -> takka_core::providers::ChatUsage {
     takka_core::providers::ChatUsage {
+        reasoning_tokens: None,
         prompt_tokens,
         completion_tokens,
         total_tokens: prompt_tokens + completion_tokens,
@@ -256,6 +257,7 @@ impl LLMProvider for CapturingStreamingScriptedProvider {
         let mut chunks = Vec::new();
         if resp.message.tool_calls.is_empty() {
             chunks.push(Ok(ChatChunk {
+                reasoning: String::new(),
                 id: resp.id.clone(),
                 delta: resp.message.content.clone().unwrap_or_default(),
                 finish_reason: resp.finish_reason.clone(),
@@ -275,6 +277,7 @@ impl LLMProvider for CapturingStreamingScriptedProvider {
                 })
                 .collect();
             chunks.push(Ok(ChatChunk {
+                reasoning: String::new(),
                 id: resp.id.clone(),
                 delta: resp.message.content.clone().unwrap_or_default(),
                 finish_reason: resp.finish_reason.clone(),
@@ -329,6 +332,7 @@ impl LLMProvider for StreamingScriptedProvider {
         let mut chunks = Vec::new();
         if resp.message.tool_calls.is_empty() {
             chunks.push(Ok(ChatChunk {
+                reasoning: String::new(),
                 id: resp.id.clone(),
                 delta: resp.message.content.clone().unwrap_or_default(),
                 finish_reason: resp.finish_reason.clone(),
@@ -348,6 +352,7 @@ impl LLMProvider for StreamingScriptedProvider {
                 })
                 .collect();
             chunks.push(Ok(ChatChunk {
+                reasoning: String::new(),
                 id: resp.id.clone(),
                 delta: resp.message.content.clone().unwrap_or_default(),
                 finish_reason: resp.finish_reason.clone(),

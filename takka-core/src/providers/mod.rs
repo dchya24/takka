@@ -273,6 +273,10 @@ pub struct ChatUsage {
     /// Tokens used to create a prompt cache entry (Anthropic-specific).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_creation_input_tokens: Option<u32>,
+    /// Tokens the model spent on hidden reasoning, when the provider reports
+    /// them (already included in `completion_tokens`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_tokens: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -304,6 +308,11 @@ pub struct ChatChunk {
     /// intermediate chunks.
     #[serde(default)]
     pub usage: Option<ChatUsage>,
+    /// Incremental reasoning text (`reasoning_content` / `reasoning` on
+    /// OpenAI-compatible APIs such as GLM and DeepSeek). Kept apart from
+    /// `delta` so it never leaks into the answer or the next request.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reasoning: String,
 }
 
 pub type StreamResult<T, E> = std::result::Result<

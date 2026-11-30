@@ -51,6 +51,15 @@ pub struct MessageMetadata {
     /// resume mid-conversation with image context intact.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<crate::attachments::Attachment>,
+    /// Provider-reported token usage of the model call that produced this
+    /// assistant message (absent when the provider reports none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<crate::providers::ChatUsage>,
+    /// Reasoning ("thinking") text the model produced for this message,
+    /// when the provider streams it. Persisted for inspection only; it is
+    /// never sent back to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<String>,
 }
 
 impl Message {
