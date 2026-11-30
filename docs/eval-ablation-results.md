@@ -153,6 +153,15 @@ so 3 of 6 ON runs spiralled to 21+ iterations versus 0 of 5 OFF runs. The two
 long ON runs were the ones where budget shaping also fired. ON also had the
 cheapest runs (6 iterations), so the cost is in the tail, not the typical case.
 
+Window of 20 (8 runs, run separately from the table above through a temporary
+override that is not in the repo, so provider drift is not controlled): all 8
+passed, 7 to 10 iterations (median 7), 11 to 20 tool calls (mean 17.9), mean
+cost $0.0061, mean 20 s. No run spiralled. These numbers match the OFF column,
+but this task needs about 19 tool results in total, so a window of 20 keeps
+nearly everything and the task cannot tell 20 from unlimited. It shows that a
+larger window removes the spiral here; it does not say how large is enough on
+longer explorations.
+
 Reading: with a small window the model sometimes loses what it read and
 re-reads it, which is the pattern seen in the real session. Not established:
 that the same happens on other models or tasks, or what a larger window (or
