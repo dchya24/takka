@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Safety: `cd` and the Go compile/inspect commands (`go build`, `go vet`,
+  `go list`, `go env`, `go version`) are auto-approved by default, so
+  `cd dir && go build ./...` no longer prompts. `go test`, `go run` and other
+  commands that execute project code still prompt unless added through
+  `safety.auto_approve_extra_commands`.
 - Context: the newest 20 tool results (was 6) are sent to the model verbatim;
   older ones still become the `[Cleared]` placeholder. With 6 the model
   re-read files it had just read on exploration tasks: in the live
