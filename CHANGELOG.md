@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Context: old tool results are now cleared in blocks of 10 instead of one per
+  model call. The newest 20 stay verbatim as before (the model sees 20 to 29),
+  but the request prefix is byte-identical between block steps, so the provider's
+  prompt cache keeps hitting. With the old sliding window the earliest message
+  changed on every call once a session passed 20 tool results: in a real Zed
+  session the cache hit rate dropped from about 90% to 0% for the last three
+  calls (one session; the mechanism is deterministic, the provider-side effect
+  is measured on glm-5.3-flash only).
 - Safety: `cd` and the Go compile/inspect commands (`go build`, `go vet`,
   `go list`, `go env`, `go version`) are auto-approved by default, so
   `cd dir && go build ./...` no longer prompts. `go test`, `go run` and other
