@@ -88,8 +88,10 @@ pub const DEFAULT_TOOL_RESULT_MAX_CHARS: usize = 25_000;
 
 /// Default number of most-recent tool results kept verbatim. Older tool
 /// results are replaced with a `[Cleared]` placeholder. Layer 2 of context
-/// compression.
-pub const DEFAULT_KEEP_RECENT_TOOL_RESULTS: usize = 6;
+/// compression. 6 made the model re-read files it had just read on
+/// exploration tasks (the live `survey-modules` eval: 3 of 6 runs spiralled
+/// to 21+ iterations); 20 removed the spiral there.
+pub const DEFAULT_KEEP_RECENT_TOOL_RESULTS: usize = 20;
 
 /// A tool call reduced to the fields that identify duplicate work.
 ///

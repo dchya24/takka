@@ -132,7 +132,7 @@ measured benefit, no measured harm.
 
 Prompted by a real Zed ACP session ("analisa project ini", 57 tool calls in two
 minutes) that re-globbed and re-read the same files, and said itself that
-earlier results had been cleared from context. Only the newest 6 tool results
+earlier results had been cleared from context. Only the newest 6 tool results (the default at the time; now 20)
 (`DEFAULT_KEEP_RECENT_TOOL_RESULTS`) are sent verbatim; older ones become
 "[Cleared: ... Re-run the tool if you need this output.]" on every request,
 whatever the context size. New switch: `--disable result-clearing` keeps every
