@@ -7,8 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Config: `safety.blocked_commands`, `safety.auto_approve_low_risk` and
+  `safety.require_confirmation` were documented but never reached the safety
+  engine (only the URL policy and the auto-approve lists did). They now apply
+  at boot; `blocked_commands` adds to the built-in set, and
+  `require_confirmation` is a real config field (it was silently ignored).
+
 ### Changed
 
+- Safety: `cd` and the Go compile/inspect commands (`go build`, `go vet`,
+  `go list`, `go env`, `go version`) are auto-approved by default, so
+  `cd dir && go build ./...` no longer prompts. `go test`, `go run` and other
+  commands that execute project code still prompt unless added through
+  `safety.auto_approve_extra_commands`.
 - Auto-retry (P-02): HTTP 502, 504 and 429 (and "bad gateway" / "too many
   requests") now count as transient and get the same single in-loop retry as
   503. Status codes inside URLs or longer numbers are still ignored.

@@ -79,9 +79,13 @@ Defines each model configuration:
 
 Security and approval settings:
 
-* `auto_approve_low_risk` → Automatically approve low-risk tool calls (default: `true`)
-* `blocked_commands` → List of command patterns to block
-* `require_confirmation` → Ask before medium+ risk actions (default: `true`)
+* `auto_approve_low_risk` → Automatically approve low-risk tool calls (default: `true`).
+  `false` asks before any action that carries a non-zero risk score.
+* `blocked_commands` → Extra command patterns to block, **added to** the
+  built-in set (`rm -rf /`, `mkfs`, `dd if=/dev/zero`, …), which always stays.
+* `require_confirmation` → Ask before medium+ risk actions (default: `true`).
+  `false` runs them without a prompt; blocked commands and plan mode still
+  apply.
 * `auto_approve_commands` → `run_command` prefixes that run **without a
   prompt** even though `run_command` carries a risk floor. When set, this list
   **replaces** the built-in one (`[]` prompts for everything); leave it unset
@@ -96,9 +100,10 @@ Security and approval settings:
   `&>/dev/null`. `git push`, `git reset`, `git rebase`, `git clean` and
   unknown commands still prompt.
 * `auto_approve_extra_commands` → prefixes **added** to the active list, e.g.
-  `["go build", "go vet", "go test", "cargo test", "npm test"]`. Build and
-  test commands are not on the default list because they run project code;
-  add them only for projects you trust. The strict matching above still
+  `["go test", "cargo test", "npm test"]`. `cd` and the Go compile/inspect
+  commands (`go build`, `go vet`, `go list`, `go env`, `go version`) are on
+  the default list. Test and run commands are not, because they execute
+  project code; add them only for projects you trust. The strict matching above still
   applies to every prefix.
 
   Plan mode (`--mode plan`) uses the same list to decide what counts as

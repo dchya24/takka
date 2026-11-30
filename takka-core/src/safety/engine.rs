@@ -184,6 +184,28 @@ impl Safety {
         self.config.require_confirmation = require;
     }
 
+    /// Risk score at or below which an action runs without a prompt.
+    pub fn set_auto_approve_threshold(&mut self, threshold: f64) {
+        self.config.auto_approve_threshold = threshold;
+    }
+
+    /// Add hard-blocked command patterns, keeping the built-in ones
+    /// (case-insensitive duplicates ignored).
+    pub fn extend_blocked_commands(&mut self, commands: Vec<String>) {
+        for command in commands {
+            let command = command.trim().to_string();
+            if !command.is_empty()
+                && !self
+                    .config
+                    .blocked_commands
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(&command))
+            {
+                self.config.blocked_commands.push(command);
+            }
+        }
+    }
+
     /// Switch the active permission mode at runtime.
     pub fn set_mode(&self, mode: PermissionMode) {
         *sync::lock(&self.mode) = mode;
@@ -1239,6 +1261,29 @@ mod dynamic_allow_tests {
         assert!(safety.is_auto_approved_command("ls"), "defaults stay");
         assert!(!safety.is_auto_approved_command("go test ./... > out.txt"));
         assert!(!safety.is_auto_approved_command("go test ./... && rm -rf build"));
+    }
+
+    /// `cd` and Go compile/inspect commands are approved out of the box;
+    /// anything that runs project code or chains an unapproved segment is not.
+    #[test]
+    fn cd_and_go_inspection_are_auto_approved_by_default() {
+        let safety = Safety::new();
+        for ok in [
+            "cd /tmp/proj && go build ./...",
+            "cd svc && go vet ./... 2>&1 | head -20",
+            "go list ./... | wc -l",
+            "go version",
+        ] {
+            assert!(safety.is_auto_approved_command(ok), "should approve: {ok}");
+        }
+        for no in [
+            "go test ./...",
+            "go run main.go",
+            "cd /tmp && rm -rf build",
+            "cd /tmp && go build ./... > out.txt",
+        ] {
+            assert!(!safety.is_auto_approved_command(no), "should prompt: {no}");
+        }
     }
 
     /// Stderr plumbing does not make a read-only command prompt; real file

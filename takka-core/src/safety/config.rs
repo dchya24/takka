@@ -214,6 +214,18 @@ fn default_auto_approve_commands() -> Vec<String> {
         "cargo check",
         "cargo metadata",
         "cargo tree",
+        // `cd` only changes the shell's directory. Compound commands
+        // (`cd x && go build`) are still checked segment by segment, so
+        // every other segment must be approved on its own.
+        "cd",
+        // Go: compile/inspect only, same trust level as `cargo check`.
+        // `go test`/`go run` execute project code and stay opt-in via
+        // `safety.auto_approve_extra_commands`.
+        "go build",
+        "go vet",
+        "go list",
+        "go env",
+        "go version",
     ]
     .iter()
     .map(|s| s.to_string())
