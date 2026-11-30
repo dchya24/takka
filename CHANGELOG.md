@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the file (about 2x prompt tokens per step).
 
 ### Added
+- Eval: `--disable result-clearing` keeps every tool result verbatim (default
+  window is the newest 6), plus the live task `survey-modules`. Results are in
+  `docs/eval-ablation-results.md`.
 - Core/eval: **ablation switches** for the loop-behaviour features, so their
   effect can be measured instead of assumed. `Orchestrator` gains
   `set_semantic_loop_nudge` (P-01), `set_auto_retry` (P-02) and

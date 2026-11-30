@@ -34,7 +34,8 @@ The task fixtures and prompts are sent to the provider.
 `--disable` switches orchestrator features off so a run measures what each
 one buys. Values (comma-separated or repeated): `loop-nudge` (P-01 semantic
 nudge; the exact-match abort stays on), `auto-retry` (P-02), `budget-shaping`
-(P-06 tool shrinking at 80%/90%; forced finalization stays on).
+(P-06 tool shrinking at 80%/90%; forced finalization stays on),
+`result-clearing` (keep every tool result verbatim instead of only the newest 6).
 
 ```bash
 cargo run -p takka-eval -- run --lane live --config <cfg> --n 3 --out on.jsonl

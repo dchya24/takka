@@ -29,6 +29,10 @@ pub enum Feature {
     /// P-06 graduated tool-set shrinking at 80%/90% of the iteration cap.
     #[value(name = "budget-shaping")]
     BudgetShaping,
+    /// Replacing tool results older than the newest few with a placeholder.
+    /// Disabling keeps every result verbatim.
+    #[value(name = "result-clearing")]
+    ResultClearing,
 }
 
 impl Feature {
@@ -38,6 +42,7 @@ impl Feature {
             Feature::LoopNudge => "loop-nudge",
             Feature::AutoRetry => "auto-retry",
             Feature::BudgetShaping => "budget-shaping",
+            Feature::ResultClearing => "result-clearing",
         }
     }
 }
@@ -136,6 +141,9 @@ pub fn run_in_cwd(
             Feature::LoopNudge => orch.set_semantic_loop_nudge(false),
             Feature::AutoRetry => orch.set_auto_retry(false),
             Feature::BudgetShaping => orch.set_tool_budget_shaping(false),
+            // `0` would mean "collapse everything" in the cadenced pass, so
+            // keep-all is a very large window instead.
+            Feature::ResultClearing => orch.set_keep_recent_tool_results(usize::MAX / 2),
         }
     }
 
