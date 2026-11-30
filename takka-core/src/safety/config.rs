@@ -196,6 +196,15 @@ fn default_auto_approve_commands() -> Vec<String> {
         "du",
         "df",
         "printenv",
+        // Pure text filters for pipelines; `sort -o FILE` is refused by the
+        // engine-side guard.
+        "sort",
+        "uniq",
+        "cut",
+        "tr",
+        "basename",
+        "dirname",
+        "realpath",
         // Print-only sed (`sed -n '<script>'`); in-place `sed -i` and
         // write commands inside the script stay gated (see the binary
         // content guards in the safety engine).

@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Safety: `sort`, `uniq`, `cut`, `tr`, `basename`, `dirname` and `realpath` are
+  auto-approved by default, and `xargs <cmd>` is approved when `<cmd>` itself
+  is (so `find . | xargs wc -l` no longer prompts while `grep -l x | xargs rm`
+  still does). `sort -o FILE`/`--output`, `go build -o` and
+  `-toolexec`/`-vettool` keep prompting, since they write a file or run
+  another program. Real sessions kept prompting on `find … | sort … | xargs wc -l`.
 - Safety: `cd` and the Go compile/inspect commands (`go build`, `go vet`,
   `go list`, `go env`, `go version`) are auto-approved by default, so
   `cd dir && go build ./...` no longer prompts. `go test`, `go run` and other
