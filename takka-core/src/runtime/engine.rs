@@ -1182,7 +1182,13 @@ fn apply_session_model(
 /// unique sibling directory of the config; otherwise the shared user
 /// sessions directory applies.
 fn session_store_root(overrides: &super::protocol::InitOverrides) -> std::path::PathBuf {
-    match overrides.config_path.as_deref() {
+    session_store_root_for(overrides.config_path.as_deref())
+}
+
+/// Same as the connection's store root, from a config path alone. Lets a
+/// host (the ACP adapter) check which session ids are already taken.
+pub fn session_store_root_for(config_path: Option<&str>) -> std::path::PathBuf {
+    match config_path {
         Some(path) => {
             let config = std::path::Path::new(path);
             let stem = config

@@ -1795,6 +1795,32 @@ fn failed_run_checkpoints_failed_state() {
     ));
 }
 
+/// The stored model label follows the model in use, not the one the session
+/// file was created with.
+#[test]
+fn checkpoint_records_the_current_model_not_the_creation_model() {
+    use takka_core::SessionStore;
+
+    let dir = support::tempdir();
+    let store = SessionStore::new(dir.join("sessions"));
+
+    let provider: Arc<dyn LLMProvider> = Arc::new(ScriptedProvider::new(vec![
+        support::text_response("one"),
+        support::text_response("two"),
+    ]));
+    let mut orch = Orchestrator::new(provider, ToolRegistry::new());
+    orch.set_permission_mode(PermissionMode::Yolo);
+    orch.set_session_store(store.clone());
+    orch.set_model("model-a");
+    orch.run("first").unwrap();
+    let id = orch.session_id().unwrap();
+    assert_eq!(store.load(&id).unwrap().model, "model-a");
+
+    orch.set_model("model-b");
+    orch.run("second").unwrap();
+    assert_eq!(store.load(&id).unwrap().model, "model-b");
+}
+
 /// Without a store attached, nothing persists and ids stay untracked.
 #[test]
 fn runs_without_store_are_untracked() {
