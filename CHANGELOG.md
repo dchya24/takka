@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `cd dir && go build ./...` no longer prompts. `go test`, `go run` and other
   commands that execute project code still prompt unless added through
   `safety.auto_approve_extra_commands`.
+- Auto-retry (P-02): HTTP 502, 504 and 429 (and "bad gateway" / "too many
+  requests") now count as transient and get the same single in-loop retry as
+  503. Status codes inside URLs or longer numbers are still ignored.
 - Context: the newest 20 tool results (was 6) are sent to the model verbatim;
   older ones still become the `[Cleared]` placeholder. With 6 the model
   re-read files it had just read on exploration tasks: in the live

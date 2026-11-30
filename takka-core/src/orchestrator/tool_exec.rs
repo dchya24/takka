@@ -37,7 +37,7 @@ struct SlotOutcome {
 /// flaky transport failures. Anything else (file not found, schema
 /// validation, permission denied) is persistent — retrying it just
 /// wastes a turn and teaches the model to repeat itself.
-const TRANSIENT_ERROR_MARKERS: [&str; 10] = [
+const TRANSIENT_ERROR_MARKERS: [&str; 15] = [
     "timed out",
     "timeout",
     "temporarily unavailable",
@@ -48,7 +48,12 @@ const TRANSIENT_ERROR_MARKERS: [&str; 10] = [
     "forcibly closed",
     "broken pipe",
     "rate limit",
+    "too many requests",
+    "bad gateway",
+    "429",
+    "502",
     "503",
+    "504",
 ];
 
 /// Error shapes that are persistent by construction — checked first so a
@@ -1199,6 +1204,20 @@ mod transient_classification_tests {
         ] {
             assert!(transient_tool_error(msg).is_none(), "{msg}");
         }
+    }
+
+    #[test]
+    fn gateway_and_throttle_statuses_are_transient() {
+        for msg in [
+            "Tool error: Fetch failed: HTTP 502 Bad Gateway for http://h/x",
+            "Tool error: Fetch failed: HTTP 504 Gateway Timeout for http://h/x",
+            "Tool error: Fetch failed: HTTP 429 Too Many Requests for http://h/x",
+        ] {
+            assert!(transient_tool_error(msg).is_some(), "{msg}");
+        }
+        // A port or id containing the digits is not a status.
+        assert!(transient_tool_error("Tool error: bad value 15024 in config").is_none());
+        assert!(transient_tool_error("Tool error: Fetch failed: HTTP 404 Not Found").is_none());
     }
 
     #[test]
