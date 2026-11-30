@@ -176,7 +176,7 @@ impl AcpService {
         }
 
         // D6: one engine per session, hosted exactly like the daemon.
-        let session_id = format!("sess-{}", self.counter.fetch_add(1, Ordering::SeqCst) + 1);
+        let session_id = self.mint_session_id();
         let session = self.boot_engine(&session_id)?;
         {
             // T-07: the insert must not sneak past the EOF drain — the
@@ -201,6 +201,22 @@ impl AcpService {
             ));
         }
         Ok(response)
+    }
+
+    /// Next `sess-N` id that has no checkpoint on disk. The counter restarts
+    /// at 0 with every process, so without this check a new thread would
+    /// reuse `sess-1` and overwrite the stored session of an earlier run
+    /// (which `session/load` could otherwise resume).
+    pub(crate) fn mint_session_id(&self) -> String {
+        let store = takka_core::SessionStore::new(
+            takka_core::runtime::engine::session_store_root_for(self.config.config_path.as_deref()),
+        );
+        loop {
+            let id = format!("sess-{}", self.counter.fetch_add(1, Ordering::SeqCst) + 1);
+            if !store.exists(&id) {
+                return id;
+            }
+        }
     }
 
     /// Boot the session engine thread, send `Init` with the adapter's
@@ -436,6 +452,35 @@ mod tests {
     use crate::acp::test_support::*;
 
     use takka_core::runtime::protocol::Request;
+
+    /// A new process must not reuse an id whose checkpoint is on disk: that
+    /// would overwrite an earlier session `session/load` could resume.
+    #[test]
+    fn minted_session_ids_skip_ids_that_already_have_a_checkpoint() {
+        let dir = std::env::temp_dir().join(format!(
+            "takka-acp-mint-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let sessions = dir.join("cfg-sessions");
+        std::fs::create_dir_all(&sessions).unwrap();
+        std::fs::write(sessions.join("sess-1.json"), "{}").unwrap();
+        std::fs::write(sessions.join("sess-2.json"), "{}").unwrap();
+
+        let service = AcpService::new(
+            AcpConfig {
+                max_sessions: 4,
+                config_path: Some(dir.join("cfg.json").to_string_lossy().into_owned()),
+            },
+            Arc::new(VecSink::default()),
+        );
+        assert_eq!(service.mint_session_id(), "sess-3");
+        assert_eq!(service.mint_session_id(), "sess-4");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     /// T-03: `session/new` with the process cwd boots the session engine
     /// (a successful reply implies the internal `InitOk` wait) and
     /// advertises the D9 mode set with `default` current.

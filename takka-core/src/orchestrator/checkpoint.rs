@@ -150,6 +150,9 @@ impl Orchestrator {
             }
         }
         session.checkpoint(state, messages);
+        // The id can outlive a model switch (and a session file can be
+        // reused), so record the model used now, not the one at creation.
+        session.model = self.model.clone();
         // P-07: persist the session cost accumulator with every checkpoint.
         session.session_cost_usd = self.session_cost_usd();
         // O-05: persist the plan-then-execute step list in the `plan` slot.

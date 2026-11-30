@@ -49,6 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TAKKA_NO_UPDATE_CHECK=1`. Nothing is installed automatically.
 
 ### Fixed
+- ACP: a new process no longer reuses a `sess-N` id that already has a
+  checkpoint on disk. The counter restarted at 0 on every launch, so a new
+  thread overwrote the stored session of an earlier one.
+- Sessions: the stored `model` label now follows the model in use at each
+  checkpoint instead of staying at the model the file was created with.
 - Core/orchestrator: the transient-error classifier (auto-retry) no longer
   matches markers inside URLs, and `503` must be a whole number. A persistent
   failure such as `HTTP 403 Forbidden for http://host:5031/` was retried

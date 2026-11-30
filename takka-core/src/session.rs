@@ -141,6 +141,11 @@ impl SessionStore {
         Ok(path)
     }
 
+    /// Whether a checkpoint file exists for `id` (invalid ids: `false`).
+    pub fn exists(&self, id: &str) -> bool {
+        self.path_for(id).map(|p| p.exists()).unwrap_or(false)
+    }
+
     /// Load a session by id. Unknown ids are a `Config` error.
     pub fn load(&self, id: &str) -> Result<AgentSession, AgenticError> {
         let path = self.path_for(id)?;
