@@ -96,9 +96,10 @@ Security and approval settings:
   `&>/dev/null`. `git push`, `git reset`, `git rebase`, `git clean` and
   unknown commands still prompt.
 * `auto_approve_extra_commands` → prefixes **added** to the active list, e.g.
-  `["go build", "go vet", "go test", "cargo test", "npm test"]`. Build and
-  test commands are not on the default list because they run project code;
-  add them only for projects you trust. The strict matching above still
+  `["go test", "cargo test", "npm test"]`. `cd` and the Go compile/inspect
+  commands (`go build`, `go vet`, `go list`, `go env`, `go version`) are on
+  the default list. Test and run commands are not, because they execute
+  project code; add them only for projects you trust. The strict matching above still
   applies to every prefix.
 
   Plan mode (`--mode plan`) uses the same list to decide what counts as

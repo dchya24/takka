@@ -1241,6 +1241,29 @@ mod dynamic_allow_tests {
         assert!(!safety.is_auto_approved_command("go test ./... && rm -rf build"));
     }
 
+    /// `cd` and Go compile/inspect commands are approved out of the box;
+    /// anything that runs project code or chains an unapproved segment is not.
+    #[test]
+    fn cd_and_go_inspection_are_auto_approved_by_default() {
+        let safety = Safety::new();
+        for ok in [
+            "cd /tmp/proj && go build ./...",
+            "cd svc && go vet ./... 2>&1 | head -20",
+            "go list ./... | wc -l",
+            "go version",
+        ] {
+            assert!(safety.is_auto_approved_command(ok), "should approve: {ok}");
+        }
+        for no in [
+            "go test ./...",
+            "go run main.go",
+            "cd /tmp && rm -rf build",
+            "cd /tmp && go build ./... > out.txt",
+        ] {
+            assert!(!safety.is_auto_approved_command(no), "should prompt: {no}");
+        }
+    }
+
     /// Stderr plumbing does not make a read-only command prompt; real file
     /// redirects, appends and unrelated targets still do.
     #[test]
