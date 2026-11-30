@@ -79,9 +79,13 @@ Defines each model configuration:
 
 Security and approval settings:
 
-* `auto_approve_low_risk` → Automatically approve low-risk tool calls (default: `true`)
-* `blocked_commands` → List of command patterns to block
-* `require_confirmation` → Ask before medium+ risk actions (default: `true`)
+* `auto_approve_low_risk` → Automatically approve low-risk tool calls (default: `true`).
+  `false` asks before any action that carries a non-zero risk score.
+* `blocked_commands` → Extra command patterns to block, **added to** the
+  built-in set (`rm -rf /`, `mkfs`, `dd if=/dev/zero`, …), which always stays.
+* `require_confirmation` → Ask before medium+ risk actions (default: `true`).
+  `false` runs them without a prompt; blocked commands and plan mode still
+  apply.
 * `auto_approve_commands` → `run_command` prefixes that run **without a
   prompt** even though `run_command` carries a risk floor. When set, this list
   **replaces** the built-in one (`[]` prompts for everything); leave it unset

@@ -916,6 +916,30 @@ impl Orchestrator {
         self.safety.extend_auto_approve_commands(commands);
     }
 
+    /// Read access to the safety engine for in-crate tests.
+    #[cfg(test)]
+    pub(crate) fn safety_for_test(&self) -> &Safety {
+        &self.safety
+    }
+
+    /// Add hard-blocked command patterns on top of the built-in ones.
+    pub fn extend_blocked_commands(&mut self, commands: Vec<String>) {
+        self.safety.extend_blocked_commands(commands);
+    }
+
+    /// Ask before every action that carries any risk (`false`), or only
+    /// above the default threshold (`true`).
+    pub fn set_auto_approve_low_risk(&mut self, enabled: bool) {
+        if !enabled {
+            self.safety.set_auto_approve_threshold(0.0);
+        }
+    }
+
+    /// Whether medium+ risk actions need a confirmation at all.
+    pub fn set_require_confirmation(&mut self, require: bool) {
+        self.safety.set_require_confirmation(require);
+    }
+
     /// Whether `command` would run without a confirmation prompt.
     pub fn is_auto_approved_command(&self, command: &str) -> bool {
         self.safety.is_auto_approved_command(command)

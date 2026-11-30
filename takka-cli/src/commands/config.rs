@@ -306,6 +306,7 @@ impl Commands {
                     "mkfs".to_string(),
                     "dd if=".to_string(),
                 ],
+                require_confirmation: true,
                 allowed_domains: vec![],
                 block_ip_urls: false,
                 auto_approve_commands: None,

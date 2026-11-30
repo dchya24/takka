@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Config: `safety.blocked_commands`, `safety.auto_approve_low_risk` and
+  `safety.require_confirmation` were documented but never reached the safety
+  engine (only the URL policy and the auto-approve lists did). They now apply
+  at boot; `blocked_commands` adds to the built-in set, and
+  `require_confirmation` is a real config field (it was silently ignored).
+
 ### Changed
 
 - Context: the newest 20 tool results (was 6) are sent to the model verbatim;
