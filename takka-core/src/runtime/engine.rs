@@ -737,6 +737,9 @@ impl<T: Transport> RuntimeEngine<T> {
                 .or(config.agent.default_permission_mode)
                 .unwrap_or_default(),
         );
+        // User-configured auto-approve list: `auto_approve_commands`
+        // replaces the built-in one, `auto_approve_extra_commands` adds to it.
+        apply_auto_approve_config(&mut orchestrator, &config.safety);
         if let Some(session_id) = overrides.session_id.as_deref() {
             // Stable session identity (ACP): persist under the adopted id so
             // `Request::LoadSession` can find the checkpoint later.
@@ -1177,6 +1180,20 @@ fn apply_session_model(
     Ok(())
 }
 
+/// Apply the user's `safety.auto_approve_commands` (replaces the built-in
+/// list) and `safety.auto_approve_extra_commands` (adds to it).
+fn apply_auto_approve_config(
+    orchestrator: &mut Orchestrator,
+    safety: &crate::config::SafetyConfig,
+) {
+    if let Some(commands) = safety.auto_approve_commands.clone() {
+        orchestrator.set_auto_approve_commands(commands);
+    }
+    if !safety.auto_approve_extra_commands.is_empty() {
+        orchestrator.extend_auto_approve_commands(safety.auto_approve_extra_commands.clone());
+    }
+}
+
 /// Root of the session checkpoint store for a connection. With a pinned
 /// config file (hermetic tests, per-config deployments) sessions live in a
 /// unique sibling directory of the config; otherwise the shared user
@@ -1201,5 +1218,62 @@ pub fn session_store_root_for(config_path: Option<&str>) -> std::path::PathBuf {
                 .join(format!("{stem}-sessions"))
         }
         None => crate::config::sessions_dir(),
+    }
+}
+
+#[cfg(test)]
+mod auto_approve_config_tests {
+    use super::*;
+    use crate::config::SafetyConfig;
+    use crate::providers::{
+        ChatChunk, ChatRequest, ChatResponse, LLMProvider, ProviderError, ProviderResult,
+        StreamResult,
+    };
+    use crate::ToolRegistry;
+
+    fn orchestrator() -> Orchestrator {
+        struct Never;
+        impl LLMProvider for Never {
+            fn provider_type(&self) -> &str {
+                "never"
+            }
+            fn provider_id(&self) -> &str {
+                "never"
+            }
+            fn chat(&self, _: ChatRequest) -> ProviderResult<ChatResponse> {
+                unreachable!("not called")
+            }
+            fn chat_stream(&self, _: ChatRequest) -> StreamResult<ChatChunk, ProviderError> {
+                unreachable!("not called")
+            }
+        }
+        Orchestrator::new(Arc::new(Never), ToolRegistry::new())
+    }
+
+    #[test]
+    fn unset_config_keeps_the_built_in_list() {
+        let mut orch = orchestrator();
+        apply_auto_approve_config(&mut orch, &SafetyConfig::default());
+        assert!(orch.is_auto_approved_command("ls"));
+        assert!(!orch.is_auto_approved_command("go test ./..."));
+    }
+
+    #[test]
+    fn extra_commands_add_and_explicit_list_replaces() {
+        let mut orch = orchestrator();
+        let mut safety = SafetyConfig {
+            auto_approve_extra_commands: vec!["go test".into()],
+            ..SafetyConfig::default()
+        };
+        apply_auto_approve_config(&mut orch, &safety);
+        assert!(orch.is_auto_approved_command("go test ./..."));
+        assert!(orch.is_auto_approved_command("ls"));
+
+        let mut orch = orchestrator();
+        safety.auto_approve_commands = Some(vec!["ls".into()]);
+        safety.auto_approve_extra_commands = Vec::new();
+        apply_auto_approve_config(&mut orch, &safety);
+        assert!(orch.is_auto_approved_command("ls"));
+        assert!(!orch.is_auto_approved_command("git log"));
     }
 }

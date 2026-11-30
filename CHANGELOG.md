@@ -55,6 +55,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TAKKA_NO_UPDATE_CHECK=1`. Nothing is installed automatically.
 
 ### Fixed
+- Safety: `2>&1`, `>&2`, `2>/dev/null` and `&>/dev/null` no longer make a
+  read-only `run_command` prompt. Models append them to nearly every command,
+  so `git log 2>/dev/null | head` and `ls 2>&1` asked every time. Redirects to
+  files, appends and `$(...)` still prompt.
+- Config: `safety.auto_approve_commands` (documented, but never read) now
+  replaces the built-in auto-approve list, and the new
+  `safety.auto_approve_extra_commands` adds prefixes such as `go test` or
+  `cargo test` without restating the defaults.
 - ACP: a new process no longer reuses a `sess-N` id that already has a
   checkpoint on disk. The counter restarted at 0 on every launch, so a new
   thread overwrote the stored session of an earlier one.

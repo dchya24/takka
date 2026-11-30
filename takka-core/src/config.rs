@@ -259,6 +259,17 @@ pub struct SafetyConfig {
     /// resolve to an IP literal. Defaults to `false`.
     #[serde(default)]
     pub block_ip_urls: bool,
+    /// `run_command` prefixes that run without a prompt. When set, it
+    /// **replaces** the built-in read-only list (`[]` = prompt for every
+    /// command); leave unset to keep the defaults. See
+    /// `docs/CONFIGURATION.md`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_approve_commands: Option<Vec<String>>,
+    /// Extra `run_command` prefixes (e.g. `go test`, `cargo test`) that run
+    /// without a prompt, **added to** the active list. Same strict matching:
+    /// every chained segment must match, no blocking flags or file redirects.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub auto_approve_extra_commands: Vec<String>,
 }
 
 fn default_auto_approve() -> bool {
@@ -276,6 +287,8 @@ impl Default for SafetyConfig {
             ],
             allowed_domains: vec![],
             block_ip_urls: false,
+            auto_approve_commands: None,
+            auto_approve_extra_commands: Vec::new(),
         }
     }
 }
@@ -946,6 +959,31 @@ mod tests {
         assert_eq!(cfg2.agent.planner.max_steps, 10);
         assert_eq!(cfg2.agent.planner.max_replan_attempts, 5);
         assert!(!cfg2.agent.planner.require_approval);
+    }
+
+    #[test]
+    fn auto_approve_lists_parse_and_default_to_unset() {
+        let base = r#"{"providers":[{"name":"p","type":"openai-compatible","api_base":"https://x","api_key":"k","models":[{"model":"m"}]}]"#;
+        let cfg: Config = serde_json::from_str(&format!("{base}}}")).expect("parse");
+        assert!(cfg.safety.auto_approve_commands.is_none());
+        assert!(cfg.safety.auto_approve_extra_commands.is_empty());
+        // Unset fields are not written back out.
+        let out = serde_json::to_string(&cfg.safety).unwrap();
+        assert!(!out.contains("auto_approve_commands"), "{out}");
+        assert!(!out.contains("auto_approve_extra_commands"), "{out}");
+
+        let json = format!(
+            r#"{base},"safety":{{"auto_approve_commands":["ls"],"auto_approve_extra_commands":["go test"]}}}}"#
+        );
+        let cfg: Config = serde_json::from_str(&json).expect("parse");
+        assert_eq!(
+            cfg.safety.auto_approve_commands,
+            Some(vec!["ls".to_string()])
+        );
+        assert_eq!(
+            cfg.safety.auto_approve_extra_commands,
+            vec!["go test".to_string()]
+        );
     }
 
     #[test]

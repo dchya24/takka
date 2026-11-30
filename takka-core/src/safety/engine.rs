@@ -132,6 +132,23 @@ impl Safety {
         self.config.auto_approve_commands = commands;
     }
 
+    /// Add prefixes to the list of commands that run without a prompt,
+    /// keeping what is already there (duplicates ignored).
+    pub fn extend_auto_approve_commands(&mut self, commands: Vec<String>) {
+        for command in commands {
+            let command = command.trim().to_string();
+            if !command.is_empty()
+                && !self
+                    .config
+                    .auto_approve_commands
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(&command))
+            {
+                self.config.auto_approve_commands.push(command);
+            }
+        }
+    }
+
     /// Allow `command` (and anything prefixing beyond it) to run without a
     /// confirmation prompt for the rest of this Safety's lifetime — the
     /// engine-side effect of a client's "always allow" answer. Kept in a
@@ -986,6 +1003,11 @@ fn auto_approve_segments(command: &str) -> Option<Vec<&str>> {
                 quote = Some(byte);
                 i += 1;
             }
+            // Stderr plumbing (`2>&1`, `2>/dev/null`, `&>/dev/null`) writes
+            // nothing to disk; models append it to nearly every command.
+            b'>' | b'&' if safe_redirect_len(&command[i..]).is_some() => {
+                i += safe_redirect_len(&command[i..]).unwrap_or(1);
+            }
             b'&' if byte == b'&' && !command[i..].starts_with("&&") => return None,
             b'>' => return None,
             b'|' if command[i..].starts_with("||") => return None,
@@ -1024,6 +1046,39 @@ fn auto_approve_segments(command: &str) -> Option<Vec<&str>> {
     } else {
         Some(segments)
     }
+}
+
+/// Length of a redirection at the start of `rest` that cannot write a file:
+/// fd duplication (`>&2`, `>&1`) or output sent to `/dev/null` (`>/dev/null`,
+/// `> /dev/null`, `&>/dev/null`, with an optional fd digit before the `>`
+/// that the caller has already consumed). `>>`, any other target and
+/// `<` stay unsafe. `None` when `rest` does not start with such a redirect.
+fn safe_redirect_len(rest: &str) -> Option<usize> {
+    fn at_boundary(tail: &str) -> bool {
+        tail.chars()
+            .next()
+            .is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '|' | '&' | ')'))
+    }
+    let (skip, after) = match rest.strip_prefix("&>") {
+        Some(r) => (2, r),
+        None => (1, rest.strip_prefix('>')?),
+    };
+    if after.starts_with('>') {
+        return None; // append
+    }
+    if skip == 1 {
+        if let Some(fd) = after.strip_prefix('&') {
+            let digits = fd.chars().take_while(char::is_ascii_digit).count();
+            if digits > 0 && at_boundary(&fd[digits..]) {
+                return Some(2 + digits);
+            }
+            return None;
+        }
+    }
+    let target = after.trim_start_matches(' ');
+    let spaces = after.len() - target.len();
+    let tail = target.strip_prefix("/dev/null")?;
+    at_boundary(tail).then_some(skip + spaces + "/dev/null".len())
 }
 
 /// Strip quoted spans so flag checks only see real arguments — a `-D` inside a
@@ -1171,6 +1226,52 @@ mod dynamic_allow_tests {
         assert!(!safety.is_auto_approved_command("grep -rn foo src | xargs rm"));
         assert!(!safety.is_auto_approved_command("grep foo src || echo fallback"));
         assert!(!safety.is_auto_approved_command("grep foo src > /tmp/out.txt"));
+    }
+
+    /// Extra prefixes add to the defaults; the strict segment rules still
+    /// apply (a chained write or a file redirect keeps prompting).
+    #[test]
+    fn extended_auto_approve_commands_keep_defaults_and_strict_matching() {
+        let mut safety = Safety::new();
+        assert!(!safety.is_auto_approved_command("go test ./..."));
+        safety.extend_auto_approve_commands(vec!["go test".into(), " ".into(), "GO TEST".into()]);
+        assert!(safety.is_auto_approved_command("go test ./... 2>&1 | tail -15"));
+        assert!(safety.is_auto_approved_command("ls"), "defaults stay");
+        assert!(!safety.is_auto_approved_command("go test ./... > out.txt"));
+        assert!(!safety.is_auto_approved_command("go test ./... && rm -rf build"));
+    }
+
+    /// Stderr plumbing does not make a read-only command prompt; real file
+    /// redirects, appends and unrelated targets still do.
+    #[test]
+    fn safe_redirections_keep_read_only_commands_auto_approved() {
+        let safety = Safety::new();
+        for ok in [
+            "ls 2>/dev/null",
+            "ls 2> /dev/null",
+            "ls >/dev/null 2>&1",
+            "ls &>/dev/null",
+            "git log --oneline -15 2>&1 | head -20",
+            "git log -5 2>/dev/null; echo \"---\"; git status --short 2>/dev/null | head -20",
+            "grep -rn foo src 2>&1 | tail -5",
+        ] {
+            assert!(safety.is_auto_approved_command(ok), "should approve: {ok}");
+            assert!(safety.is_read_only_command(ok), "read-only: {ok}");
+        }
+        for bad in [
+            "ls > out.txt",
+            "ls >> out.txt",
+            "ls 2>/dev/nullx",
+            "ls 2>/tmp/err",
+            "ls >&",
+            "ls > /dev/null.txt",
+            "ls > /dev/sda",
+            "git add . 2>&1 && git push",
+            "ls &",
+            "cat < /etc/passwd > /tmp/x",
+        ] {
+            assert!(!safety.is_auto_approved_command(bad), "must prompt: {bad}");
+        }
     }
 
     /// "Always allow" (the client's `Request::AllowCommand`): the exact
