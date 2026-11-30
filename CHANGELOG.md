@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Context: the newest 20 tool results (was 6) are sent to the model verbatim;
+  older ones still become the `[Cleared]` placeholder. With 6 the model
+  re-read files it had just read on exploration tasks: in the live
+  `survey-modules` eval 3 of 6 runs took 21+ iterations versus 0 of 8 with a
+  window of 20, and a real Zed session showed the same re-reading. One task and
+  one model; see `docs/eval-ablation-results.md`.
 - Loop detection (P-01): the semantic "you keep re-reading" nudge no longer
   counts calls that look at disjoint line ranges of the same file (paging,
   single-line hops). Repeated or overlapping ranges, and calls without a range,

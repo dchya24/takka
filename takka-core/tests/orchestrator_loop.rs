@@ -838,6 +838,8 @@ fn cadenced_compaction_collapses_old_tool_results() {
     let mut orch = Orchestrator::new(provider, tools);
     orch.set_permission_mode(PermissionMode::Yolo);
     orch.set_max_iterations(30);
+    // The test is about the collapse mechanism, not the shipped default.
+    orch.set_keep_recent_tool_results(6);
 
     let answer = orch.run("read everything").expect("run completes");
     assert_eq!(answer, "done");
