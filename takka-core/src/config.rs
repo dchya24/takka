@@ -249,8 +249,13 @@ fn default_max_tokens() -> u32 {
 pub struct SafetyConfig {
     #[serde(default = "default_auto_approve")]
     pub auto_approve_low_risk: bool,
+    /// Extra hard-blocked command patterns, added to the built-in set.
     #[serde(default)]
     pub blocked_commands: Vec<String>,
+    /// Ask before medium+ risk actions. `false` runs them without a prompt
+    /// (blocked commands and plan mode still apply).
+    #[serde(default = "default_auto_approve")]
+    pub require_confirmation: bool,
     /// Domain allowlist for URL-taking tools (`fetch`, `web_search`).
     /// Empty = no restriction. See `takka_core::safety::UrlPolicy`.
     #[serde(default)]
@@ -285,6 +290,7 @@ impl Default for SafetyConfig {
                 "mkfs".to_string(),
                 "dd if=".to_string(),
             ],
+            require_confirmation: true,
             allowed_domains: vec![],
             block_ip_urls: false,
             auto_approve_commands: None,

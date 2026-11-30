@@ -740,6 +740,7 @@ impl<T: Transport> RuntimeEngine<T> {
         // User-configured auto-approve list: `auto_approve_commands`
         // replaces the built-in one, `auto_approve_extra_commands` adds to it.
         apply_auto_approve_config(&mut orchestrator, &config.safety);
+        apply_safety_config(&mut orchestrator, &config.safety);
         if let Some(session_id) = overrides.session_id.as_deref() {
             // Stable session identity (ACP): persist under the adopted id so
             // `Request::LoadSession` can find the checkpoint later.
@@ -1194,6 +1195,17 @@ fn apply_auto_approve_config(
     }
 }
 
+/// Apply the remaining user-facing `safety.*` keys the engine understands:
+/// `blocked_commands` (added to the built-ins), `auto_approve_low_risk` and
+/// `require_confirmation`.
+fn apply_safety_config(orchestrator: &mut Orchestrator, safety: &crate::config::SafetyConfig) {
+    if !safety.blocked_commands.is_empty() {
+        orchestrator.extend_blocked_commands(safety.blocked_commands.clone());
+    }
+    orchestrator.set_auto_approve_low_risk(safety.auto_approve_low_risk);
+    orchestrator.set_require_confirmation(safety.require_confirmation);
+}
+
 /// Root of the session checkpoint store for a connection. With a pinned
 /// config file (hermetic tests, per-config deployments) sessions live in a
 /// unique sibling directory of the config; otherwise the shared user
@@ -1275,5 +1287,39 @@ mod auto_approve_config_tests {
         apply_auto_approve_config(&mut orch, &safety);
         assert!(orch.is_auto_approved_command("ls"));
         assert!(!orch.is_auto_approved_command("git log"));
+    }
+
+    #[test]
+    fn safety_keys_reach_the_engine() {
+        // Defaults: a low-risk read runs, a user-blocked command does not.
+        let mut orch = orchestrator();
+        let safety = SafetyConfig {
+            blocked_commands: vec!["terraform destroy".into()],
+            ..SafetyConfig::default()
+        };
+        apply_safety_config(&mut orch, &safety);
+        let blocked = orch
+            .safety_for_test()
+            .evaluate("run_command", Some("terraform destroy -auto-approve"));
+        assert!(!blocked.allowed, "user-blocked command must be denied");
+        let builtin = orch
+            .safety_for_test()
+            .evaluate("run_command", Some("mkfs.ext4 /dev/sda1"));
+        assert!(!builtin.allowed, "built-in blocks must stay");
+
+        // require_confirmation=false: a medium-risk command no longer prompts.
+        let mut orch = orchestrator();
+        let prompts = |o: &Orchestrator| {
+            o.safety_for_test()
+                .evaluate("run_command", Some("sudo apt update"))
+                .needs_confirmation
+        };
+        assert!(prompts(&orch), "sanity: default prompts for sudo");
+        let lax = SafetyConfig {
+            require_confirmation: false,
+            ..SafetyConfig::default()
+        };
+        apply_safety_config(&mut orch, &lax);
+        assert!(!prompts(&orch));
     }
 }

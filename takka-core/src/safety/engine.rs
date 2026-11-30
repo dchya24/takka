@@ -184,6 +184,28 @@ impl Safety {
         self.config.require_confirmation = require;
     }
 
+    /// Risk score at or below which an action runs without a prompt.
+    pub fn set_auto_approve_threshold(&mut self, threshold: f64) {
+        self.config.auto_approve_threshold = threshold;
+    }
+
+    /// Add hard-blocked command patterns, keeping the built-in ones
+    /// (case-insensitive duplicates ignored).
+    pub fn extend_blocked_commands(&mut self, commands: Vec<String>) {
+        for command in commands {
+            let command = command.trim().to_string();
+            if !command.is_empty()
+                && !self
+                    .config
+                    .blocked_commands
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(&command))
+            {
+                self.config.blocked_commands.push(command);
+            }
+        }
+    }
+
     /// Switch the active permission mode at runtime.
     pub fn set_mode(&self, mode: PermissionMode) {
         *sync::lock(&self.mode) = mode;
