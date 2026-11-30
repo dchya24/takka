@@ -308,6 +308,8 @@ impl Commands {
                 ],
                 allowed_domains: vec![],
                 block_ip_urls: false,
+                auto_approve_commands: None,
+                auto_approve_extra_commands: Vec::new(),
             },
             output: takka_core::OutputConfig {
                 color: true,

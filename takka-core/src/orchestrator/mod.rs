@@ -906,6 +906,21 @@ impl Orchestrator {
         self.safety.set_mode(mode);
     }
 
+    /// Replace the `run_command` prefixes that run without a prompt.
+    pub fn set_auto_approve_commands(&mut self, commands: Vec<String>) {
+        self.safety.set_auto_approve_commands(commands);
+    }
+
+    /// Add `run_command` prefixes that run without a prompt.
+    pub fn extend_auto_approve_commands(&mut self, commands: Vec<String>) {
+        self.safety.extend_auto_approve_commands(commands);
+    }
+
+    /// Whether `command` would run without a confirmation prompt.
+    pub fn is_auto_approved_command(&self, command: &str) -> bool {
+        self.safety.is_auto_approved_command(command)
+    }
+
     /// Get the active permission mode.
     pub fn permission_mode(&self) -> crate::safety::PermissionMode {
         self.safety.mode()
