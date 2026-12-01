@@ -187,7 +187,10 @@ mod tests {
         ] {
             let score = s.score_command("run_command", Some(cmd));
             assert_ne!(score.level, RiskLevel::Critical, "false positive: {cmd}");
-            assert!(s.evaluate("run_command", Some(cmd)).allowed, "blocked: {cmd}");
+            assert!(
+                s.evaluate("run_command", Some(cmd)).allowed,
+                "blocked: {cmd}"
+            );
         }
     }
 
