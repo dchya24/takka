@@ -41,9 +41,15 @@ pub mod sources;
 
 pub use budget::ContextBudget;
 pub use builder::{
-    build_request_messages, build_tool_call_responses, truncate_tool_result,
-    CLEARED_TOOL_RESULT_PLACEHOLDER,
+    build_request_messages, build_request_messages_blocked, build_tool_call_responses,
+    truncate_tool_result, CLEARED_TOOL_RESULT_PLACEHOLDER,
 };
+
+/// Old tool results are cleared this many at a time (see
+/// [`build_request_messages_blocked`]). The newest `keep_recent_tool_results`
+/// always stay verbatim, so the model sees between `keep` and
+/// `keep + block - 1` of them.
+pub const TOOL_RESULT_CLEAR_BLOCK: usize = 10;
 pub use sources::{sliding_window, turn_aware_window, user_anchored_tail};
 
 /// Assembly options for a single request slice.
@@ -57,6 +63,9 @@ pub struct BuildOptions {
     /// How many most-recent tool results to keep verbatim (Layer 2).
     /// `0` disables clearing entirely.
     pub keep_recent_tool_results: usize,
+    /// Old tool results are cleared this many at a time (`1` = slide one
+    /// result per call). See [`build_request_messages_blocked`].
+    pub clear_block: usize,
 }
 
 impl BuildOptions {
@@ -68,7 +77,14 @@ impl BuildOptions {
         Self {
             token_budget: budget.conversation(),
             keep_recent_tool_results,
+            clear_block: TOOL_RESULT_CLEAR_BLOCK,
         }
+    }
+
+    /// Same options with a different clearing block size.
+    pub fn with_clear_block(mut self, clear_block: usize) -> Self {
+        self.clear_block = clear_block;
+        self
     }
 }
 
@@ -88,7 +104,11 @@ impl ContextEngine {
             memory.summary(),
             options.token_budget,
         );
-        build_request_messages(&context, options.keep_recent_tool_results)
+        build_request_messages_blocked(
+            &context,
+            options.keep_recent_tool_results,
+            options.clear_block,
+        )
     }
 }
 

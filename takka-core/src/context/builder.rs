@@ -17,23 +17,45 @@ pub const CLEARED_TOOL_RESULT_PLACEHOLDER: &str = "[Cleared: older tool result r
 /// (replace older tool-result contents with a placeholder).
 ///
 /// `keep_recent_tool_results == 0` disables the placeholder substitution
-/// entirely (everything passes through verbatim).
+/// entirely (everything passes through verbatim). The verbatim window slides
+/// one result at a time; see [`build_request_messages_blocked`] for the
+/// cache-friendly variant the orchestrator uses.
 pub fn build_request_messages(
     context: &[Message],
     keep_recent_tool_results: usize,
 ) -> Vec<ChatMessageRequest> {
+    build_request_messages_blocked(context, keep_recent_tool_results, 1)
+}
+
+/// Like [`build_request_messages`], but old results are cleared in blocks of
+/// `block`: the newest `keep_recent_tool_results` always stay verbatim, and
+/// the cleared prefix only grows once `block` more results have piled up
+/// beyond that. Between those steps the request prefix is byte-identical from
+/// one model call to the next, so a provider's prompt cache keeps hitting;
+/// with a window that slides every call the earliest message changes on every
+/// call and the cache never does. `block` of 0 or 1 slides per result.
+pub fn build_request_messages_blocked(
+    context: &[Message],
+    keep_recent_tool_results: usize,
+    block: usize,
+) -> Vec<ChatMessageRequest> {
     let keep = keep_recent_tool_results;
+    let block = block.max(1);
     let keep_indices: std::collections::HashSet<usize> = if keep == 0 {
         (0..context.len()).collect()
     } else {
-        context
+        let tool_indices: Vec<usize> = context
             .iter()
             .enumerate()
-            .rev()
             .filter(|(_, m)| matches!(m.role, MessageRole::Tool { .. }))
-            .take(keep)
             .map(|(i, _)| i)
-            .collect()
+            .collect();
+        let cleared = if tool_indices.len() > keep {
+            (tool_indices.len() - keep) / block * block
+        } else {
+            0
+        };
+        tool_indices[cleared..].iter().copied().collect()
     };
 
     let raw: Vec<ChatMessageRequest> = context
@@ -258,8 +280,8 @@ pub fn sanitize_for_provider(messages: Vec<ChatMessageRequest>) -> Vec<ChatMessa
 #[cfg(test)]
 mod tests {
     use super::{
-        build_request_messages, sanitize_for_provider, truncate_tool_result,
-        CLEARED_TOOL_RESULT_PLACEHOLDER,
+        build_request_messages, build_request_messages_blocked, sanitize_for_provider,
+        truncate_tool_result, CLEARED_TOOL_RESULT_PLACEHOLDER,
     };
     use crate::memory::Message;
     use crate::providers::{ChatMessageRequest, ToolCallFunction, ToolCallResponse};
@@ -332,6 +354,86 @@ mod tests {
 
         // The most recent should be intact
         assert_eq!(tool_msgs[2].content, "FRESH result 3");
+    }
+
+    fn tool_contents(out: &[ChatMessageRequest]) -> Vec<String> {
+        out.iter()
+            .filter(|m| m.role == "tool")
+            .map(|m| m.content.clone())
+            .collect()
+    }
+
+    /// Context with `n` tool results `r1..rn`.
+    fn context_with(n: usize) -> Vec<Message> {
+        let mut ctx = vec![Message::user("q")];
+        for i in 1..=n {
+            let id = format!("call-{i}");
+            ctx.push(Message::assistant_with_tool_calls(
+                "step",
+                vec![ToolCallResponse {
+                    id: id.clone(),
+                    call_type: "function".to_string(),
+                    function: ToolCallFunction {
+                        name: "read_file".to_string(),
+                        arguments: "{}".to_string(),
+                    },
+                }],
+            ));
+            ctx.push(Message::tool("read_file", &id, format!("r{i}")));
+        }
+        ctx
+    }
+
+    /// Blocks keep the newest `keep` verbatim and clear only whole blocks.
+    #[test]
+    fn blocked_clearing_keeps_at_least_the_window_and_clears_whole_blocks() {
+        let cleared = CLEARED_TOOL_RESULT_PLACEHOLDER.to_string();
+        // keep 4, block 3: nothing cleared until 7 results exist.
+        let out = tool_contents(&build_request_messages_blocked(&context_with(6), 4, 3));
+        assert!(
+            out.iter().all(|c| *c != cleared),
+            "under keep+block: {out:?}"
+        );
+        let out = tool_contents(&build_request_messages_blocked(&context_with(7), 4, 3));
+        assert_eq!(out.iter().filter(|c| **c == cleared).count(), 3);
+        assert_eq!(&out[3..], ["r4", "r5", "r6", "r7"]);
+        // 8 and 9 results: still the same 3 cleared (verbatim grows to keep+block-1).
+        for n in [8, 9] {
+            let out = tool_contents(&build_request_messages_blocked(&context_with(n), 4, 3));
+            assert_eq!(out.iter().filter(|c| **c == cleared).count(), 3, "n={n}");
+            assert!(out.len() - 3 >= 4, "window never below keep");
+        }
+        let out = tool_contents(&build_request_messages_blocked(&context_with(10), 4, 3));
+        assert_eq!(out.iter().filter(|c| **c == cleared).count(), 6);
+    }
+
+    /// The point of blocks: consecutive requests share their whole prefix
+    /// until the block boundary, whereas the per-result window changes the
+    /// earliest cleared message on every call.
+    #[test]
+    fn blocked_clearing_keeps_the_request_prefix_stable_between_boundaries() {
+        let prefix_len = |a: &[ChatMessageRequest], b: &[ChatMessageRequest]| {
+            a.iter()
+                .zip(b.iter())
+                .take_while(|(x, y)| x.content == y.content)
+                .count()
+        };
+        // keep 4, block 5: results 9..=13 all clear exactly 5 -> only at 14 grows.
+        let calls: Vec<Vec<ChatMessageRequest>> = (9..=14)
+            .map(|n| build_request_messages_blocked(&context_with(n), 4, 5))
+            .collect();
+        for pair in calls[..5].windows(2) {
+            assert_eq!(
+                prefix_len(&pair[0], &pair[1]),
+                pair[0].len(),
+                "previous request is a strict prefix of the next"
+            );
+        }
+        // Sliding window (block 1) breaks the prefix on every call.
+        let sliding: Vec<Vec<ChatMessageRequest>> = (9..=11)
+            .map(|n| build_request_messages(&context_with(n), 4))
+            .collect();
+        assert!(prefix_len(&sliding[0], &sliding[1]) < sliding[0].len());
     }
 
     #[test]

@@ -146,7 +146,8 @@ impl Orchestrator {
         let memory = sync::lock(&self.memory);
         crate::context::ContextEngine::build(
             &memory,
-            crate::context::BuildOptions::new(&memory, self.keep_recent_tool_results),
+            crate::context::BuildOptions::new(&memory, self.keep_recent_tool_results)
+                .with_clear_block(self.tool_result_clear_block),
         )
     }
 }

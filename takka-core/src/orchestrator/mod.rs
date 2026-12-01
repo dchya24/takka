@@ -339,6 +339,9 @@ pub struct Orchestrator {
     /// results are replaced with `CLEARED_TOOL_RESULT_PLACEHOLDER` when
     /// building the request. Layer 2 of context compression.
     keep_recent_tool_results: usize,
+    /// Old tool results are cleared in blocks of this size so the request
+    /// prefix (and a provider's prompt cache) stays stable between steps.
+    tool_result_clear_block: usize,
     /// Cooperative cancel flag. When set, the next loop iteration / tool
     /// batch boundary returns `AgenticError::Cancelled`. Shared via Arc so
     /// callers (CLI signal handlers) can flip it asynchronously.
@@ -461,6 +464,7 @@ impl Orchestrator {
             tool_result_max_chars: DEFAULT_TOOL_RESULT_MAX_CHARS,
             auto_compact: true,
             keep_recent_tool_results: DEFAULT_KEEP_RECENT_TOOL_RESULTS,
+            tool_result_clear_block: crate::context::TOOL_RESULT_CLEAR_BLOCK,
             cancel: Arc::new(AtomicBool::new(false)),
             pause_gate: Mutex::new(false),
             pause_cv: std::sync::Condvar::new(),
@@ -783,6 +787,13 @@ impl Orchestrator {
     /// `0` disables clearing (everything kept until autocompact runs).
     pub fn set_keep_recent_tool_results(&mut self, n: usize) {
         self.keep_recent_tool_results = n;
+    }
+
+    /// Clear old tool results `n` at a time instead of the default block
+    /// (`1` slides the window by one result per model call, which changes the
+    /// request prefix every call and defeats provider prompt caching).
+    pub fn set_tool_result_clear_block(&mut self, n: usize) {
+        self.tool_result_clear_block = n;
     }
 
     /// Cadence of the light iteration-cadenced compaction pass (O-03):
