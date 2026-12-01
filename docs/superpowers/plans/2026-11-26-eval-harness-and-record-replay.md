@@ -1,6 +1,6 @@
 # Eval harness + record/replay provider
 
-**Status:** proposed · **Baseline:** `dev` @ `820ba71` (v0.7.0)
+**Status:** landed (2026-12-01 sync); only the items under "Remaining" are open · **Baseline:** `dev` @ `820ba71` (v0.7.0)
 **Rule (AGENTS.md):** each step lands on a `feature/*` branch via PR into `dev`,
 failing-first test, no `.github/` changes without asking.
 
@@ -51,14 +51,14 @@ Two deliverables, in dependency order:
   Add a scrub pass (API-key-shaped strings, `$ENV` values) before writing.
 
 ### Steps
-- **A1** `CassetteProvider` replay-only + unit tests (sequence, mismatch error,
+- **A1 (done)** `CassetteProvider` replay-only + unit tests (sequence, mismatch error,
   exhaustion error). *Done when:* an existing orchestrator integration test is
   ported from `ScriptedProvider` to a cassette fixture and still passes.
-- **A2** Streaming replay. *Done when:* a golden-event test over `run_stream`
+- **A2 (done)** Streaming replay. *Done when:* a golden-event test over `run_stream`
   passes from a cassette (compare `runtime_engine.rs` golden test style).
-- **A3** Record mode + scrubber + fingerprint strictness. *Done when:* record →
+- **A3 (done)** Record mode + scrubber + fingerprint strictness. *Done when:* record →
   replay round-trip test; scrubber test with a fake key.
-- **A4** `takka` flag/env for dev use (`TAKKA_CASSETTE=path`, mode via env), kept
+- **A4 (done)** `takka` flag/env for dev use (`TAKKA_CASSETTE=path`, mode via env), kept
   out of the user-facing docs unless we decide to expose it.
 
 ## Part B — Eval harness
@@ -103,20 +103,21 @@ Two deliverables, in dependency order:
   `Engine::with_provider` over an in-memory `Transport` vs `Orchestrator::run`
   directly. Write findings to this doc. *Done when:* a 20-line example runs one
   scripted task in a temp dir and prints its events.
-- **B1** `takka-eval` crate skeleton: task loader, temp-dir fixture copy,
+- **B1 (done)** `takka-eval` crate skeleton: task loader, temp-dir fixture copy,
   runner, verify step, `results.jsonl`. One trivial task + cassette. *Done
   when:* `cargo run -p takka-eval -- --lane replay` passes on that task.
-- **B2** Metrics extraction from the event stream + summary table + unit tests
+- **B2 (done)** Metrics extraction from the event stream + summary table + unit tests
   over canned event sequences.
 - **B3 (done, with caveats below)** Seed suite of 8–12 tasks covering: bugfix, small feature, refactor,
   multi-file edit, "needs exploration", a task that tempts loops (should trigger
   P-01 nudge), a transient-failure task (P-02), and a budget-tight task (P-06).
   Record cassettes with one real model.
-- **B4** Baseline compare (`--baseline`, regression thresholds) + first
+- **B4 (done)** Baseline compare (`--baseline`, regression thresholds) + first
   committed baseline.
-- **B5** Live lane (`--lane live --model provider/id`), cost guard using
+- **B5 (done)** Live lane (`--lane live --model provider/id`), cost guard using
   `max_cost_usd`, repeat count `--n` for variance.
-- **B6** CI wiring for the replay lane — **touches `.github/`; ask first.**
+- **B6 (done)** CI wiring for the replay lane (`evals-replay` job in `.github/workflows/ci.yml`) —
+  **touches `.github/`; ask first.**
   Until approved, document the command in `CONTRIBUTING.md`.
 
 ## B0 findings (spike result)
@@ -156,6 +157,30 @@ Two deliverables, in dependency order:
   and `web_search` now keep the full cause chain (`providers::reqwest_chain`).
   Note `run_command` timeouts still come back as an `Ok` JSON result, so they
   are not retried.
+
+## Where it landed (2026-12-01)
+
+- Part A shipped as `providers/cassette.rs` (replay, stream, record, scrubber,
+  strict/loose fingerprints) and the `TAKKA_CASSETTE` developer switch in
+  `runtime/engine.rs`.
+- Part B shipped as the `takka-eval` crate with `run --lane replay|live`,
+  `--n` repeats, `--baseline` with `--max-pass-drop` / `--max-regress-pct`,
+  `--max-cost-usd` / `--budget-usd` guards and `--disable` ablation switches.
+  The seed suite grew from 9 to 21 tasks in `evals/tasks/`. Baselines:
+  `evals/baselines/replay.jsonl` and `live-glm-5.3-flash.jsonl`.
+- Unpriced models: the live lane refuses a model missing from the price table
+  unless `--allow-unpriced` is passed, because its cost ceilings cannot be
+  enforced (`takka-core/src/pricing.rs` returns `None` for unknown models).
+
+## Remaining
+
+- `takka-eval --rerecord <task>` (mentioned under Risks) was not built; strict
+  fingerprints are handled by re-recording with `CassetteProvider::record` or
+  replaying loosely.
+- Ablation results (`docs/eval-ablation-results.md`) are preliminary: one model,
+  small samples. The live baseline's model reports no prompt-cache hits, so the
+  prompt-cache effect of block clearing (#52, #54) is not measured by it; use a
+  model that reports `cache_read_input_tokens`.
 
 ## Order and size
 
