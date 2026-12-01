@@ -36,6 +36,7 @@ impl LLMProvider for TextProvider {
     }
     fn chat_stream(&self, _request: ChatRequest) -> StreamResult<ChatChunk, ProviderError> {
         Ok(Box::pin(futures::stream::iter(vec![Ok(ChatChunk {
+            reasoning: String::new(),
             id: "chunk".into(),
             delta: "hello".into(),
             finish_reason: Some("stop".into()),

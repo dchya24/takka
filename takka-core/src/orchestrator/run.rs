@@ -224,10 +224,16 @@ impl Orchestrator {
                 request = request.with_system_prompt(prompt.clone());
             }
 
+            let call_started = std::time::Instant::now();
             let response = self
                 .provider
                 .chat(request)
                 .map_err(|e| AgenticError::Provider(e.0.clone()))?;
+            self.note_call(super::CallRecord {
+                usage: response.usage.clone(),
+                reasoning: String::new(),
+                duration_ms: call_started.elapsed().as_millis() as u64,
+            });
 
             let content = response.message.content.clone().unwrap_or_default();
             Self::log_response(
@@ -265,7 +271,7 @@ impl Orchestrator {
                     kind: crate::events::TurnLimitKind::MaxTurnRequests,
                 });
                 self.clear_loop_detection();
-                sync::lock(&self.memory).add_message(Message::assistant(&content));
+                self.push_assistant(Message::assistant(&content));
                 self.set_state(OrchestratorState::Completed);
                 return Ok(content);
             }
@@ -347,11 +353,11 @@ impl Orchestrator {
                 match self.cost_limit_stop(cost_limit_reached) {
                     CostStop::None => {}
                     CostStop::Run(answer) => {
-                        sync::lock(&self.memory).add_message(Message::assistant(&content));
+                        self.push_assistant(Message::assistant(&content));
                         return Ok(answer);
                     }
                     CostStop::Session(message) => {
-                        sync::lock(&self.memory).add_message(Message::assistant(&content));
+                        self.push_assistant(Message::assistant(&content));
                         return Err(AgenticError::Provider(message));
                     }
                 }
@@ -368,7 +374,7 @@ impl Orchestrator {
                     });
                 }
 
-                sync::lock(&self.memory).add_message(Message::assistant(&content));
+                self.push_assistant(Message::assistant(&content));
 
                 match self.cost_limit_stop(cost_limit_reached) {
                     CostStop::None => {}
@@ -571,6 +577,10 @@ impl Orchestrator {
             }
 
             let mut content_buf = String::new();
+            // Reasoning text some providers stream next to the answer
+            // (`reasoning_content`); shown as a thought, never replayed.
+            let mut reasoning_buf = String::new();
+            let call_started = std::time::Instant::now();
             let mut tool_calls_map: HashMap<u32, (String, String, String)> = HashMap::new();
             // Providers report usage on the final chunk only (and not all of
             // them do) — remember the last non-empty report of this call.
@@ -584,6 +594,9 @@ impl Orchestrator {
                     while let Some(chunk_result) = stream.next().await {
                         match chunk_result {
                             Ok(chunk) => {
+                                if !chunk.reasoning.is_empty() {
+                                    reasoning_buf.push_str(&chunk.reasoning);
+                                }
                                 if !chunk.delta.is_empty() {
                                     on_chunk(chunk.delta.clone());
                                     self.events.emit(crate::events::Event::ModelChunk {
@@ -655,6 +668,16 @@ impl Orchestrator {
             // this turn's work is finished (see `cost_limit_stop`) — never
             // mid-stream.
             let cost_limit_reached = Self::accumulate_usage_cost(self, stream_usage.as_ref());
+            if !reasoning_buf.is_empty() {
+                self.events.emit(crate::events::Event::Thinking {
+                    content: reasoning_buf.clone(),
+                });
+            }
+            self.note_call(super::CallRecord {
+                usage: stream_usage.clone(),
+                reasoning: std::mem::take(&mut reasoning_buf),
+                duration_ms: call_started.elapsed().as_millis() as u64,
+            });
 
             // Forced finalization: accept whatever text the model returns
             // as the final answer and terminate. (Tools were stripped, so
@@ -670,7 +693,7 @@ impl Orchestrator {
                     kind: crate::events::TurnLimitKind::MaxTurnRequests,
                 });
                 self.clear_loop_detection();
-                sync::lock(&self.memory).add_message(Message::assistant(&content_buf));
+                self.push_assistant(Message::assistant(&content_buf));
                 self.set_state(OrchestratorState::Completed);
                 return Ok(content_buf);
             }
@@ -737,11 +760,11 @@ impl Orchestrator {
                 match self.cost_limit_stop(cost_limit_reached) {
                     CostStop::None => {}
                     CostStop::Run(answer) => {
-                        sync::lock(&self.memory).add_message(Message::assistant(&content_buf));
+                        self.push_assistant(Message::assistant(&content_buf));
                         return Ok(answer);
                     }
                     CostStop::Session(message) => {
-                        sync::lock(&self.memory).add_message(Message::assistant(&content_buf));
+                        self.push_assistant(Message::assistant(&content_buf));
                         return Err(AgenticError::Provider(message));
                     }
                 }
@@ -760,7 +783,7 @@ impl Orchestrator {
                 });
             }
 
-            sync::lock(&self.memory).add_message(Message::assistant(&content_buf));
+            self.push_assistant(Message::assistant(&content_buf));
 
             match self.cost_limit_stop(cost_limit_reached) {
                 CostStop::None => {}

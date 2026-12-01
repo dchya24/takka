@@ -604,6 +604,7 @@ impl AnthropicProvider {
             self.extract_content_and_tool_calls(&anthropic_response.content);
 
         let usage = anthropic_response.usage.map(|u| ChatUsage {
+            reasoning_tokens: None,
             prompt_tokens: u.input_tokens,
             completion_tokens: u.output_tokens,
             total_tokens: u.input_tokens + u.output_tokens,
@@ -756,96 +757,100 @@ impl LLMProvider for AnthropicProvider {
             match result {
                 Ok(response) => {
                     let stream = async_stream::stream! {
-                        let mut buffer = String::new();
-                        let mut stream = response.bytes_stream();
-                        let mut response_id = String::new();
+                                            let mut buffer = String::new();
+                                            let mut stream = response.bytes_stream();
+                                            let mut response_id = String::new();
 
-                        while let Some(chunk_result) = stream.next().await {
-                            match chunk_result {
-                                Ok(bytes) => {
-                                    buffer.push_str(&String::from_utf8_lossy(&bytes));
+                                            while let Some(chunk_result) = stream.next().await {
+                                                match chunk_result {
+                                                    Ok(bytes) => {
+                                                        buffer.push_str(&String::from_utf8_lossy(&bytes));
 
-                                    while let Some(line) = Self::parse_sse_line(&mut buffer) {
-                                        match serde_json::from_str::<AnthropicStreamEvent>(&line) {
-                                            Ok(event) => {
-                                                if let Some(error) = event.error {
-                                                    yield Err(ProviderError::new(format!(
-                                                        "Stream error: {}", error.message
-                                                    )));
-                                                    return;
-                                                }
+                                                        while let Some(line) = Self::parse_sse_line(&mut buffer) {
+                                                            match serde_json::from_str::<AnthropicStreamEvent>(&line) {
+                                                                Ok(event) => {
+                                                                    if let Some(error) = event.error {
+                                                                        yield Err(ProviderError::new(format!(
+                                                                            "Stream error: {}", error.message
+                                                                        )));
+                                                                        return;
+                                                                    }
 
-                                                if let Some(msg) = event.message {
-                                                    response_id = msg.id;
-                                                }
+                                                                    if let Some(msg) = event.message {
+                                                                        response_id = msg.id;
+                                                                    }
 
-                                                if let Some(delta) = event.delta {
-                                                    yield Ok(super::ChatChunk {
-                                                        id: response_id.clone(),
-                                                        delta: delta.text.unwrap_or_default(),
-                                                        finish_reason: None,
-                                                        tool_calls: vec![],
-                                                        usage: None,
-                                                    });
-                                                }
+                                                                    if let Some(delta) = event.delta {
+                                                                        yield Ok(super::ChatChunk {
+                    reasoning: String::new(),
+                                                                            id: response_id.clone(),
+                                                                            delta: delta.text.unwrap_or_default(),
+                                                                            finish_reason: None,
+                                                                            tool_calls: vec![],
+                                                                            usage: None,
+                                                                        });
+                                                                    }
 
-                                                if event.r#type == "content_block_stop" {
-                                                    yield Ok(super::ChatChunk {
-                                                        id: response_id.clone(),
-                                                        delta: String::new(),
-                                                        finish_reason: None,
-                                                        tool_calls: vec![],
-                                                        usage: None,
-                                                    });
-                                                }
+                                                                    if event.r#type == "content_block_stop" {
+                                                                        yield Ok(super::ChatChunk {
+                    reasoning: String::new(),
+                                                                            id: response_id.clone(),
+                                                                            delta: String::new(),
+                                                                            finish_reason: None,
+                                                                            tool_calls: vec![],
+                                                                            usage: None,
+                                                                        });
+                                                                    }
 
-                                                if event.r#type == "message_stop" {
-                                                    // Final usage often arrives in `message_delta`
-                                                    // events before this; the orchestrator will
-                                                    // have already received it via the dedicated
-                                                    // event below if so.
-                                                    return;
-                                                }
+                                                                    if event.r#type == "message_stop" {
+                                                                        // Final usage often arrives in `message_delta`
+                                                                        // events before this; the orchestrator will
+                                                                        // have already received it via the dedicated
+                                                                        // event below if so.
+                                                                        return;
+                                                                    }
 
-                                                // `message_delta` carries the cumulative usage
-                                                // for the whole response. Emit it as a final
-                                                // empty chunk so the orchestrator can record
-                                                // the cost.
-                                                if event.r#type == "message_delta" {
-                                                    if let Some(u) = event.usage {
-                                                        yield Ok(super::ChatChunk {
-                                                            id: response_id.clone(),
-                                                            delta: String::new(),
-                                                            finish_reason: Some("stop".to_string()),
-                                                            tool_calls: vec![],
-                                                            usage: Some(super::ChatUsage {
-                                                                prompt_tokens: u.input_tokens,
-                                                                completion_tokens: u.output_tokens,
-                                                                total_tokens: u.input_tokens + u.output_tokens,
-                                                                cache_read_input_tokens: u.cache_read_input_tokens,
-                                                                cache_creation_input_tokens: u.cache_creation_input_tokens,
-                                                            }),
-                                                        });
+                                                                    // `message_delta` carries the cumulative usage
+                                                                    // for the whole response. Emit it as a final
+                                                                    // empty chunk so the orchestrator can record
+                                                                    // the cost.
+                                                                    if event.r#type == "message_delta" {
+                                                                        if let Some(u) = event.usage {
+                                                                            yield Ok(super::ChatChunk {
+                    reasoning: String::new(),
+                                                                                id: response_id.clone(),
+                                                                                delta: String::new(),
+                                                                                finish_reason: Some("stop".to_string()),
+                                                                                tool_calls: vec![],
+                                                                                usage: Some(super::ChatUsage {
+                    reasoning_tokens: None,
+                                                                                    prompt_tokens: u.input_tokens,
+                                                                                    completion_tokens: u.output_tokens,
+                                                                                    total_tokens: u.input_tokens + u.output_tokens,
+                                                                                    cache_read_input_tokens: u.cache_read_input_tokens,
+                                                                                    cache_creation_input_tokens: u.cache_creation_input_tokens,
+                                                                                }),
+                                                                            });
+                                                                        }
+                                                                    }
+                                                                }
+                                                                Err(e) => {
+                                                                    // Ignore parse errors for non-event lines
+                                                                    log::trace!("Failed to parse SSE line: {}", e);
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    Err(e) => {
+                                                        yield Err(ProviderError::new(format!(
+                                                            "Stream read error: {}",
+                                                            super::reqwest_chain(&e)
+                                                        )));
+                                                        return;
                                                     }
                                                 }
                                             }
-                                            Err(e) => {
-                                                // Ignore parse errors for non-event lines
-                                                log::trace!("Failed to parse SSE line: {}", e);
-                                            }
-                                        }
-                                    }
-                                }
-                                Err(e) => {
-                                    yield Err(ProviderError::new(format!(
-                                        "Stream read error: {}",
-                                        super::reqwest_chain(&e)
-                                    )));
-                                    return;
-                                }
-                            }
-                        }
-                    };
+                                        };
 
                     return Ok(Box::pin(stream));
                 }

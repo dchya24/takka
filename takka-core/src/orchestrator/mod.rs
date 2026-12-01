@@ -351,6 +351,9 @@ pub struct Orchestrator {
     /// Optional session checkpoint store (P1-3). `None` = no
     /// persistence; runs behave exactly as before.
     session_store: Option<Mutex<crate::session::SessionStore>>,
+    /// Usage / reasoning / latency of the latest model call, waiting to be
+    /// attached to the assistant message that call produced.
+    pending_call: Mutex<Option<CallRecord>>,
     /// Tracked session id. Minted per run when a store is attached,
     /// adopted by [`Orchestrator::resume`].
     session_id: Mutex<Option<String>>,
@@ -410,13 +413,43 @@ pub struct Orchestrator {
     tool_budget_shaping: bool,
 }
 
+/// What one model call reported, kept until its assistant message is stored.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CallRecord {
+    pub usage: Option<crate::providers::ChatUsage>,
+    pub reasoning: String,
+    pub duration_ms: u64,
+}
+
 impl Orchestrator {
+    /// Remember the latest model call's usage, reasoning and latency.
+    pub(crate) fn note_call(&self, record: CallRecord) {
+        *sync::lock(&self.pending_call) = Some(record);
+    }
+
+    /// Store an assistant message, attaching the pending call record (if
+    /// any) so the checkpoint keeps per-call tokens, reasoning and timing.
+    pub(crate) fn push_assistant(&self, mut message: crate::memory::Message) {
+        if let Some(record) = sync::lock(&self.pending_call).take() {
+            message.metadata.model = Some(self.model.clone());
+            message.metadata.duration_ms = Some(record.duration_ms);
+            if let Some(usage) = record.usage {
+                message.metadata.usage = Some(usage);
+            }
+            if !record.reasoning.is_empty() {
+                message.metadata.reasoning = Some(record.reasoning);
+            }
+        }
+        sync::lock(&self.memory).add_message(message);
+    }
+
     pub fn new(provider: Arc<dyn LLMProvider>, tools: ToolRegistry) -> Self {
         Self {
             provider,
             tools,
             memory: Mutex::new(Memory::new(128000)),
             safety: Safety::new(),
+            pending_call: Mutex::new(None),
             state: Mutex::new(OrchestratorState::Created),
             events: Arc::new(EventEmitter::new()),
             confirmation_handler: Mutex::new(None),

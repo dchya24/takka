@@ -112,6 +112,7 @@ pub fn chunks_from_response(resp: &ChatResponse) -> Vec<ChatChunk> {
         })
         .collect();
     vec![ChatChunk {
+        reasoning: String::new(),
         id: resp.id.clone(),
         delta: resp.message.content.clone().unwrap_or_default(),
         finish_reason: resp.finish_reason.clone(),
@@ -716,6 +717,7 @@ mod tests {
 
     fn chunk(delta: &str, calls: Vec<ToolCallDelta>, fin: Option<&str>) -> ChatChunk {
         ChatChunk {
+            reasoning: String::new(),
             id: "c".into(),
             delta: delta.into(),
             finish_reason: fin.map(Into::into),
