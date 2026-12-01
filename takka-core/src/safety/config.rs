@@ -125,7 +125,6 @@ fn default_blocked_commands() -> Vec<String> {
         "rm -rf /*".into(),
         "rm -rf ~".into(),
         "del /f".into(),
-        "format:".into(),
         "mkfs".into(),
         "dd if=/dev/zero".into(),
         "dd if=/dev/random".into(),
@@ -250,8 +249,14 @@ fn default_risk_patterns() -> Vec<RiskPattern> {
             0.95,
         )
         .with_reason("Recursive deletion of root/home/wildcard"),
-        RiskPattern::new("format_disk", r"(?i)\b(mkfs|format)\b", 0.9)
-            .with_reason("Disk formatting"),
+        // `format` only counts as the Windows command (`format C:`), never as a
+        // flag or value (`--format=…`, `--pretty=format:…`).
+        RiskPattern::new(
+            "format_disk",
+            r"(?i)(\bmkfs\b|(?:^|[\s;&|(])format(?:\.com)?:?\s+[a-z]:)",
+            0.9,
+        )
+        .with_reason("Disk formatting"),
         RiskPattern::new("dd_disk", r"(?i)\bdd\s+if=", 0.9).with_reason("Raw disk write with dd"),
         RiskPattern::new("fork_bomb", r":\(\)\{\s*:\|:&\s*\};:", 0.95)
             .with_reason("Fork bomb detected"),

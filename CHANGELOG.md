@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Safety: `git log --format=…`, `--pretty=format:…`, `cargo build
+  --message-format=json` and `docker ps --format` were scored as critical
+  ("Disk formatting") and hard-blocked with no way to confirm, because the
+  `format_disk` pattern matched the bare word `format` and the default
+  blocklist contained the substring `format:`. Only `mkfs` and the Windows
+  `format C:` command are treated as disk formatting now. Seen in a real Zed
+  session where `git log -1 --format="%ci %s"` was blocked twice.
+
 - Config: `safety.blocked_commands`, `safety.auto_approve_low_risk` and
   `safety.require_confirmation` were documented but never reached the safety
   engine (only the URL policy and the auto-approve lists did). They now apply

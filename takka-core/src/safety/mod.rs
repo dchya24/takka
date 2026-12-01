@@ -176,6 +176,39 @@ mod tests {
     }
 
     #[test]
+    fn format_flags_and_pretty_formats_are_not_disk_formatting() {
+        let s = safety();
+        for cmd in [
+            r#"git log -1 --format="%ci %s""#,
+            "git log --pretty=format:%h",
+            "cargo build --message-format=json",
+            "docker ps --format '{{.Names}}'",
+            "gh pr list --json number --template '{{.}}'",
+        ] {
+            let score = s.score_command("run_command", Some(cmd));
+            assert_ne!(score.level, RiskLevel::Critical, "false positive: {cmd}");
+            assert!(
+                s.evaluate("run_command", Some(cmd)).allowed,
+                "blocked: {cmd}"
+            );
+        }
+    }
+
+    #[test]
+    fn real_disk_format_commands_stay_critical() {
+        let s = safety();
+        for cmd in [
+            "format C:",
+            "format.com d: /q",
+            "cd /tmp && format E:",
+            "mkfs.ext4 /dev/sda1",
+        ] {
+            let score = s.score_command("run_command", Some(cmd));
+            assert_eq!(score.level, RiskLevel::Critical, "missed: {cmd}");
+        }
+    }
+
+    #[test]
     fn test_blocked_dd() {
         let s = safety();
         let score = s.score_command("run_command", Some("dd if=/dev/zero of=/dev/sda"));
