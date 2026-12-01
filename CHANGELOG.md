@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   session the cache hit rate dropped from about 90% to 0% for the last three
   calls (one session; the mechanism is deterministic, the provider-side effect
   is measured on glm-5.3-flash only).
+- Safety: `sort`, `uniq`, `cut`, `tr`, `basename`, `dirname` and `realpath` are
+  auto-approved by default, and `xargs <cmd>` is approved when `<cmd>` itself
+  is (so `find . | xargs wc -l` no longer prompts while `grep -l x | xargs rm`
+  still does). `sort -o FILE`/`--output`, `go build -o` and
+  `-toolexec`/`-vettool` keep prompting, since they write a file or run
+  another program. Real sessions kept prompting on `find … | sort … | xargs wc -l`.
 - Safety: `cd` and the Go compile/inspect commands (`go build`, `go vet`,
   `go list`, `go env`, `go version`) are auto-approved by default, so
   `cd dir && go build ./...` no longer prompts. `go test`, `go run` and other
@@ -47,6 +53,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the file (about 2x prompt tokens per step).
 
 ### Added
+- Sessions: checkpoints are now JSON Lines (`<id>.jsonl`, format v3): a
+  `session` header line, then one `message` line per message, so a session can
+  be streamed, `grep`ped or `jq`ed. Legacy `<id>.json` sessions still load,
+  list and resume; the first save of one writes the `.jsonl` file and removes
+  the old one. Each save still rewrites the file (compaction edits history in
+  place), atomically via a temp file.
+- Sessions: every assistant message now records the model call that produced
+  it: provider-reported token usage (input, cache-read, output, reasoning),
+  the model name and the call's latency, plus the model's reasoning text when
+  the provider streams it. Reasoning is for inspection only and is never sent
+  back to the model.
+- Reasoning: OpenAI-compatible providers that stream `reasoning_content` (or
+  `reasoning`), such as GLM and DeepSeek, now surface it as a `Thinking` event
+  (Zed shows it as a thought). It was dropped before, so GLM sessions showed no
+  thinking. Streaming path only; the non-streaming path still records usage but
+  no reasoning.
+- Usage: for OpenAI-compatible providers, cached prompt tokens
+  (`prompt_tokens_details.cached_tokens`) are reported as cache reads and
+  subtracted from the prompt count, and `reasoning_tokens` is recorded. Cost
+  estimates are unchanged when the price table has no cache rate.
+- `scripts/session_report.py`: summarise and compare takka and pi sessions
+  (tool-call counts, repeated calls, re-read files, shell commands, tokens,
+  reasoning, wall time).
 - Eval: `--disable result-clearing` keeps every tool result verbatim (default
   window is the newest 6), plus the live task `survey-modules`. Results are in
   `docs/eval-ablation-results.md`.

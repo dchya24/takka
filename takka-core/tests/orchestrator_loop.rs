@@ -1844,6 +1844,7 @@ fn runs_without_store_are_untracked() {
 fn run_emits_usage_event_from_provider_report() {
     let mut response = support::text_response("done");
     response.usage = Some(takka_core::providers::ChatUsage {
+        reasoning_tokens: None,
         prompt_tokens: 1234,
         completion_tokens: 567,
         total_tokens: 1801,
@@ -1929,6 +1930,7 @@ fn run_emits_no_usage_event_without_provider_report() {
 async fn streaming_run_emits_usage_event_from_final_chunk() {
     let mut response = support::text_response("streamed answer");
     response.usage = Some(takka_core::providers::ChatUsage {
+        reasoning_tokens: None,
         prompt_tokens: 42,
         completion_tokens: 7,
         total_tokens: 49,
@@ -2641,4 +2643,100 @@ fn run_flaky(auto_retry: bool) -> usize {
 fn auto_retry_defaults_on_and_can_be_disabled() {
     assert_eq!(run_flaky(true), 2, "transient error is retried once");
     assert_eq!(run_flaky(false), 1, "no retry when disabled");
+}
+
+/// Streams a reasoning chunk, then the answer with provider usage.
+struct ReasoningProvider;
+
+impl LLMProvider for ReasoningProvider {
+    fn provider_type(&self) -> &str {
+        "reasoning-stub"
+    }
+    fn provider_id(&self) -> &str {
+        "reasoning-stub"
+    }
+    fn chat(&self, _req: ChatRequest) -> ProviderResult<ChatResponse> {
+        Err(ProviderError::new("streaming only"))
+    }
+    fn chat_stream(&self, _req: ChatRequest) -> StreamResult<ChatChunk, ProviderError> {
+        let thinking = ChatChunk {
+            id: "r".into(),
+            delta: String::new(),
+            finish_reason: None,
+            tool_calls: vec![],
+            usage: None,
+            reasoning: "weighing the options".into(),
+        };
+        let answer = ChatChunk {
+            id: "r".into(),
+            delta: "final answer".into(),
+            finish_reason: Some("stop".into()),
+            tool_calls: vec![],
+            usage: Some(takka_core::providers::ChatUsage {
+                prompt_tokens: 120,
+                completion_tokens: 30,
+                total_tokens: 150,
+                cache_read_input_tokens: Some(800),
+                cache_creation_input_tokens: None,
+                reasoning_tokens: Some(21),
+            }),
+            reasoning: String::new(),
+        };
+        Ok(Box::pin(futures::stream::iter(vec![
+            Ok(thinking),
+            Ok(answer),
+        ])))
+    }
+}
+
+/// Reasoning the provider streams becomes a `Thinking` event, and the
+/// checkpoint keeps it with the call's token usage and model on the
+/// assistant message — never in its visible content.
+#[tokio::test]
+async fn streamed_reasoning_and_usage_are_reported_and_persisted() {
+    use takka_core::SessionStore;
+
+    let dir = support::tempdir();
+    let store = SessionStore::new(dir.join("sessions"));
+    let provider: Arc<dyn LLMProvider> = Arc::new(ReasoningProvider);
+    let mut orch = Orchestrator::new(provider, ToolRegistry::new());
+    orch.set_permission_mode(PermissionMode::Yolo);
+    orch.set_session_store(store.clone());
+    orch.set_model("glm-test");
+
+    let events: Arc<Mutex<Vec<Event>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    orch.on_event(move |e| sink.lock().unwrap().push(e));
+
+    let answer = orch.run_stream("think", |_| {}).await.unwrap();
+    assert_eq!(answer, "final answer");
+
+    let thoughts: Vec<String> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|e| match e {
+            Event::Thinking { content } => Some(content.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(thoughts, vec!["weighing the options".to_string()]);
+
+    let id = orch.session_id().unwrap();
+    let session = store.load(&id).unwrap();
+    let assistant = session
+        .messages
+        .iter()
+        .find(|m| m.content == "final answer")
+        .expect("assistant message stored");
+    assert_eq!(
+        assistant.metadata.reasoning.as_deref(),
+        Some("weighing the options")
+    );
+    assert_eq!(assistant.metadata.model.as_deref(), Some("glm-test"));
+    let usage = assistant.metadata.usage.as_ref().expect("usage stored");
+    assert_eq!(usage.prompt_tokens, 120);
+    assert_eq!(usage.cache_read_input_tokens, Some(800));
+    assert_eq!(usage.reasoning_tokens, Some(21));
+    assert!(assistant.metadata.duration_ms.is_some());
 }

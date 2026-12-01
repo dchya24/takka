@@ -263,7 +263,7 @@ impl Orchestrator {
 
     pub(super) fn handle_tool_calls(&self, content: &str, tool_calls: &[(String, String, String)]) {
         let tool_call_responses = build_tool_call_responses(tool_calls);
-        sync::lock(&self.memory).add_message(Message::assistant_with_tool_calls(
+        self.push_assistant(Message::assistant_with_tool_calls(
             content,
             tool_call_responses,
         ));
@@ -514,7 +514,7 @@ impl Orchestrator {
         tool_calls: &[(String, String, String)],
     ) {
         let tool_call_responses = build_tool_call_responses(tool_calls);
-        sync::lock(&self.memory).add_message(Message::assistant_with_tool_calls(
+        self.push_assistant(Message::assistant_with_tool_calls(
             content,
             tool_call_responses,
         ));

@@ -3,7 +3,7 @@
 use futures::stream::StreamExt;
 use serde::{Deserialize, Serialize};
 
-use super::{ChatRequest, ChatResponse, ChatUsage, LLMProvider, ProviderError, ProviderResult};
+use super::{ChatRequest, ChatResponse, LLMProvider, ProviderError, ProviderResult};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RetryConfig {
@@ -139,6 +139,46 @@ struct OpenAIUsageResp {
     prompt_tokens: Option<u32>,
     completion_tokens: Option<u32>,
     total_tokens: Option<u32>,
+    #[serde(default)]
+    prompt_tokens_details: Option<OpenAIPromptDetails>,
+    #[serde(default)]
+    completion_tokens_details: Option<OpenAICompletionDetails>,
+}
+
+impl OpenAIUsageResp {
+    /// Normalise to the convention the cost table expects: cache reads are
+    /// reported separately and are *not* part of `prompt_tokens` (OpenAI-style
+    /// APIs include them in `prompt_tokens`, so subtract them here).
+    fn into_chat_usage(self) -> super::ChatUsage {
+        let cached = self
+            .prompt_tokens_details
+            .as_ref()
+            .and_then(|d| d.cached_tokens)
+            .filter(|c| *c > 0);
+        let prompt = self.prompt_tokens.unwrap_or(0);
+        super::ChatUsage {
+            prompt_tokens: prompt.saturating_sub(cached.unwrap_or(0)),
+            completion_tokens: self.completion_tokens.unwrap_or(0),
+            total_tokens: self.total_tokens.unwrap_or(0),
+            cache_read_input_tokens: cached,
+            cache_creation_input_tokens: None,
+            reasoning_tokens: self
+                .completion_tokens_details
+                .as_ref()
+                .and_then(|d| d.reasoning_tokens)
+                .filter(|r| *r > 0),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenAIPromptDetails {
+    cached_tokens: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenAICompletionDetails {
+    reasoning_tokens: Option<u32>,
 }
 
 impl OpenAIProvider {
@@ -186,6 +226,10 @@ impl OpenAIProvider {
         #[derive(Deserialize)]
         struct StreamDelta {
             content: Option<String>,
+            // GLM / DeepSeek / vLLM use `reasoning_content`; some gateways
+            // use `reasoning`.
+            #[serde(default, alias = "reasoning")]
+            reasoning_content: Option<String>,
             #[serde(default)]
             tool_calls: Option<Vec<StreamToolCallDelta>>,
         }
@@ -219,14 +263,9 @@ impl OpenAIProvider {
                     .collect()
             })
             .unwrap_or_default();
-        let usage = resp.usage.map(|u| super::ChatUsage {
-            prompt_tokens: u.prompt_tokens.unwrap_or(0),
-            completion_tokens: u.completion_tokens.unwrap_or(0),
-            total_tokens: u.total_tokens.unwrap_or(0),
-            cache_read_input_tokens: None,
-            cache_creation_input_tokens: None,
-        });
+        let usage = resp.usage.map(OpenAIUsageResp::into_chat_usage);
         Some(super::ChatChunk {
+            reasoning: choice.delta.reasoning_content.clone().unwrap_or_default(),
             id: resp.id,
             delta: choice.delta.content.clone().unwrap_or_default(),
             finish_reason: choice.finish_reason.clone(),
@@ -347,13 +386,7 @@ impl OpenAIProvider {
             .first()
             .ok_or_else(|| ProviderError::new("No choices in response".to_string()))?;
 
-        let usage = oai_response.usage.map(|u| ChatUsage {
-            prompt_tokens: u.prompt_tokens.unwrap_or(0),
-            completion_tokens: u.completion_tokens.unwrap_or(0),
-            total_tokens: u.total_tokens.unwrap_or(0),
-            cache_read_input_tokens: None,
-            cache_creation_input_tokens: None,
-        });
+        let usage = oai_response.usage.map(OpenAIUsageResp::into_chat_usage);
 
         let tool_calls: Vec<super::ToolCallResponse> = choice
             .message
@@ -743,5 +776,58 @@ mod wire_format_tests {
         let msg = ChatMessageRequest::user("x").with_attachments(vec![png_attachment()]);
         let wire = serialize_messages_for_wire(&[msg]);
         assert_eq!(wire[0]["role"], "user");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stream_chunk_carries_reasoning_content() {
+        let data = r#"{"id":"1","choices":[{"index":0,"delta":{"reasoning_content":"let me think"},"finish_reason":null}]}"#;
+        let chunk = OpenAIProvider::parse_sse_chunk(data).expect("parses");
+        assert_eq!(chunk.reasoning, "let me think");
+        assert!(
+            chunk.delta.is_empty(),
+            "reasoning never leaks into the answer"
+        );
+    }
+
+    #[test]
+    fn stream_chunk_accepts_the_reasoning_alias() {
+        let data = r#"{"id":"1","choices":[{"index":0,"delta":{"reasoning":"hmm"},"finish_reason":null}]}"#;
+        let chunk = OpenAIProvider::parse_sse_chunk(data).expect("parses");
+        assert_eq!(chunk.reasoning, "hmm");
+    }
+
+    #[test]
+    fn usage_details_split_cached_and_reasoning_tokens() {
+        let data = r#"{"id":"1","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}],
+            "usage":{"prompt_tokens":1000,"completion_tokens":50,"total_tokens":1050,
+                     "prompt_tokens_details":{"cached_tokens":900},
+                     "completion_tokens_details":{"reasoning_tokens":30}}}"#;
+        let usage = OpenAIProvider::parse_sse_chunk(data)
+            .and_then(|c| c.usage)
+            .expect("usage");
+        assert_eq!(
+            usage.prompt_tokens, 100,
+            "cached tokens are not double counted"
+        );
+        assert_eq!(usage.cache_read_input_tokens, Some(900));
+        assert_eq!(usage.reasoning_tokens, Some(30));
+        assert_eq!(usage.total_tokens, 1050);
+    }
+
+    #[test]
+    fn usage_without_details_is_unchanged() {
+        let data = r#"{"id":"1","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}],
+            "usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}"#;
+        let usage = OpenAIProvider::parse_sse_chunk(data)
+            .and_then(|c| c.usage)
+            .expect("usage");
+        assert_eq!(usage.prompt_tokens, 10);
+        assert_eq!(usage.cache_read_input_tokens, None);
+        assert_eq!(usage.reasoning_tokens, None);
     }
 }
