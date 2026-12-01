@@ -304,7 +304,21 @@ impl Safety {
         };
         segments
             .iter()
-            .all(|segment| !has_blocking_flag(segment) && self.matches_auto_approve_prefix(segment))
+            .all(|segment| self.segment_is_auto_approved(segment))
+    }
+
+    /// One chained segment. `xargs <cmd>` is approved exactly when `<cmd>`
+    /// (the command it runs) is, so `find . | xargs wc -l` passes while
+    /// `grep foo | xargs rm` keeps prompting.
+    fn segment_is_auto_approved(&self, segment: &str) -> bool {
+        if has_blocking_flag(segment) {
+            return false;
+        }
+        match xargs_inner_command(segment) {
+            Some(Some(inner)) => self.segment_is_auto_approved(&inner),
+            Some(None) => false,
+            None => self.matches_auto_approve_prefix(segment),
+        }
     }
 
     /// Does one (un-chained) command start with an auto-approve prefix?
@@ -1141,7 +1155,73 @@ fn binary_content_guard(segment: &str) -> bool {
     if lower.starts_with("psql ") {
         return psql_guard(trimmed);
     }
+    if lower.starts_with("sort ") {
+        return sort_guard(trimmed);
+    }
+    if lower.starts_with("go ") {
+        return go_guard(trimmed);
+    }
     true
+}
+
+/// `sort` only reads unless it is told to write (`-o FILE`, `--output`) or
+/// to run a helper (`--compress-program`).
+fn sort_guard(segment: &str) -> bool {
+    !segment.split_whitespace().skip(1).any(|token| {
+        token.starts_with("--output")
+            || token.starts_with("--compress-program")
+            || (token.starts_with('-') && !token.starts_with("--") && token.contains('o'))
+    })
+}
+
+/// `go build` / `go vet` / `go list`: refuse the flags that write an
+/// artifact (`-o`) or run another program (`-toolexec`, `-vettool`).
+fn go_guard(segment: &str) -> bool {
+    !segment.split_whitespace().skip(1).any(|token| {
+        let flag = token.split('=').next().unwrap_or(token);
+        matches!(flag, "-o" | "-toolexec" | "-vettool")
+    })
+}
+
+/// `xargs [options] <command>`: `None` when the segment is not an xargs
+/// call, `Some(None)` when it is one but its options are not understood or
+/// no command follows, `Some(Some(command))` with the command it would run.
+fn xargs_inner_command(segment: &str) -> Option<Option<String>> {
+    let trimmed = segment.trim();
+    let rest = trimmed.strip_prefix("xargs")?;
+    if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+        return None; // e.g. `xargsfoo`
+    }
+    // Options that take no value, and options whose value follows.
+    const FLAGS: [&str; 5] = ["-0", "-r", "--no-run-if-empty", "-t", "--null"];
+    const VALUE_FLAGS: [&str; 4] = ["-n", "-P", "-L", "-I"];
+    let mut tokens = rest.split_whitespace().peekable();
+    while let Some(token) = tokens.peek().copied() {
+        if !token.starts_with('-') {
+            break;
+        }
+        tokens.next();
+        if FLAGS.contains(&token) {
+            continue;
+        }
+        if VALUE_FLAGS.contains(&token) {
+            tokens.next(); // its value
+            continue;
+        }
+        // Attached values (`-n1`, `-I{}`) are fine; anything else is unknown.
+        let attached = VALUE_FLAGS
+            .iter()
+            .any(|f| token.starts_with(f) && token.len() > f.len());
+        if attached {
+            continue;
+        }
+        return Some(None);
+    }
+    let command: Vec<&str> = tokens.collect();
+    if command.is_empty() {
+        return Some(None); // bare `xargs` runs echo, but be conservative
+    }
+    Some(Some(command.join(" ")))
 }
 
 /// `sed -n '<script>'`: the prefix only proves print mode when the flag
@@ -1248,6 +1328,36 @@ mod dynamic_allow_tests {
         assert!(!safety.is_auto_approved_command("grep -rn foo src | xargs rm"));
         assert!(!safety.is_auto_approved_command("grep foo src || echo fallback"));
         assert!(!safety.is_auto_approved_command("grep foo src > /tmp/out.txt"));
+    }
+
+    /// `sort`, `uniq`, `cut`, `tr` and friends read only; `xargs` is judged
+    /// by the command it runs; write-capable flags keep prompting.
+    #[test]
+    fn text_filters_and_xargs_are_judged_by_what_they_run() {
+        let safety = Safety::new();
+        for ok in [
+            "find internal cmd server -type f -name \"*.go\" | sort && echo \"---STATS---\" && find internal cmd server -name \"*.go\" | xargs wc -l | tail -1",
+            "wc -l internal/app/*.go internal/store/*.go | sort -rn | head -25",
+            "grep -rhn foo src | sort | uniq -c | sort -rn | head",
+            "find . -name '*.go' | xargs -n 1 wc -l",
+            "find . -print0 | xargs -0 grep -l TODO",
+            "echo a:b | cut -d: -f1 | tr a-z A-Z",
+        ] {
+            assert!(safety.is_auto_approved_command(ok), "should approve: {ok}");
+        }
+        for no in [
+            "grep -rl foo src | xargs rm",
+            "find . -name '*.tmp' | xargs -n 1 rm -f",
+            "ls | xargs",
+            "ls | xargs -a /etc/passwd cat",
+            "ls | sort -o out.txt",
+            "ls | sort -ro out.txt",
+            "ls | sort --output=out.txt",
+            "go build -o bin/app ./...",
+            "go vet -vettool=/tmp/x ./...",
+        ] {
+            assert!(!safety.is_auto_approved_command(no), "should prompt: {no}");
+        }
     }
 
     /// Extra prefixes add to the defaults; the strict segment rules still

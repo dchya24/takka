@@ -90,9 +90,9 @@ Security and approval settings:
   prompt** even though `run_command` carries a risk floor. When set, this list
   **replaces** the built-in one (`[]` prompts for everything); leave it unset
   to keep the defaults. Defaults cover read-only inspection (`git status`,
-  `git log`, `git diff`, `ls`, `cat`, `grep`, `rg`, `find`, `cargo check`, …)
+  `git log`, `git diff`, `ls`, `cat`, `grep`, `rg`, `find`, `sort`, `cargo check`, …)
   and local, reflog-undoable git edits (`git add`, `git commit`, `git stash`,
-  `git switch -c`, …). Matching is strict: a command is auto-approved only if
+  `git switch -c`, …). `xargs <cmd>` is allowed when `<cmd>` is. Matching is strict: a command is auto-approved only if
   **every** chained segment (`&&`, `;`, `|`) is on the list, has no blocking
   flag (`--force`, `--hard`, `-D`, `--delete`, `-exec`, …) and no
   substitution or file redirection (`` ` ``, `$(`, `>` to a file, `<`).
