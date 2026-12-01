@@ -202,7 +202,13 @@ pub(crate) fn write_sse_frame(
     payload: &str,
 ) -> std::io::Result<()> {
     use std::io::Write;
-    write!(stream, "{:x}\r\n{payload}\r\n", payload.len())?;
+    // One `write_all` per frame: `write!` straight onto an unbuffered
+    // socket emits the size, CRLF, payload and CRLF as separate segments,
+    // and a reader that lands between them (seen on the Windows CI leg)
+    // can see a torn chunk header.
+    let _ = stream.set_nodelay(true);
+    let frame = format!("{:x}\r\n{payload}\r\n", payload.len());
+    stream.write_all(frame.as_bytes())?;
     stream.flush()
 }
 
