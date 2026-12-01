@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Context: the cadenced tool-result collapse (every `compaction_cadence`
+  iterations) now follows the same blocks of 10 as the request builder, so it
+  only touches results already sent as a placeholder. Before, it collapsed
+  results still sent verbatim one call before each block boundary, so every
+  boundary cost two prompt-cache misses instead of one (in a 45-tool-call run:
+  calls 30, 31, 40, 41 vs now 31, 41).
+
 - Context: old tool results are now cleared in blocks of 10 instead of one per
   model call. The newest 20 stay verbatim as before (the model sees 20 to 29),
   but the request prefix is byte-identical between block steps, so the provider's
