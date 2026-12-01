@@ -27,7 +27,18 @@ impl Memory {
     /// request building and checkpointing keep working. Already-collapsed
     /// results are skipped, making repeat passes no-ops. Returns the
     /// number of collapsed messages.
-    pub fn collapse_old_tool_results(&mut self, keep_recent_tool_results: usize) -> usize {
+    ///
+    /// The cleared prefix grows in whole blocks of `block` results, the same
+    /// rule `build_request_messages_blocked` uses, so this pass only touches
+    /// results the request builder already shows as a placeholder. Collapsing
+    /// results still sent verbatim would rewrite the request prefix a call
+    /// before the builder's own block boundary and cost an extra cache miss.
+    /// `block` of 0 or 1 collapses everything outside the window.
+    pub fn collapse_old_tool_results(
+        &mut self,
+        keep_recent_tool_results: usize,
+        block: usize,
+    ) -> usize {
         let tool_indices: Vec<usize> = self
             .messages
             .iter()
@@ -38,7 +49,9 @@ impl Memory {
         if tool_indices.len() <= keep_recent_tool_results {
             return 0;
         }
-        let collapse_slice = &tool_indices[..tool_indices.len() - keep_recent_tool_results];
+        let block = block.max(1);
+        let older = tool_indices.len() - keep_recent_tool_results;
+        let collapse_slice = &tool_indices[..older / block * block];
         let mut collapsed = 0;
         for &i in collapse_slice {
             let msg = &mut self.messages[i];

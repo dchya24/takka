@@ -43,6 +43,48 @@ mod tests {
         Memory::new(200) // small budget for compaction tests
     }
 
+    // --- Cadenced tool-result collapse ---
+
+    fn memory_with_tool_results(n: usize) -> Memory {
+        let mut m = memory();
+        for i in 1..=n {
+            m.add_message(Message::tool("read_file", format!("c{i}"), format!("r{i}")));
+        }
+        m
+    }
+
+    fn collapsed_count(m: &Memory) -> usize {
+        m.get_messages()
+            .iter()
+            .filter(|x| x.content.starts_with("[collapsed]"))
+            .count()
+    }
+
+    /// The collapse follows the request builder's blocks: nothing is touched
+    /// until a whole block of results has piled up beyond the verbatim window.
+    #[test]
+    fn collapse_old_tool_results_works_in_whole_blocks() {
+        // keep 4, block 3: 6 results -> older=2 -> no full block yet.
+        let mut m = memory_with_tool_results(6);
+        assert_eq!(m.collapse_old_tool_results(4, 3), 0);
+        // 7 results -> older=3 -> one block.
+        let mut m = memory_with_tool_results(7);
+        assert_eq!(m.collapse_old_tool_results(4, 3), 3);
+        assert_eq!(collapsed_count(&m), 3);
+        // 9 results -> older=5 -> still one block (3), window grows to 6.
+        let mut m = memory_with_tool_results(9);
+        assert_eq!(m.collapse_old_tool_results(4, 3), 3);
+        // Repeat passes are no-ops.
+        assert_eq!(m.collapse_old_tool_results(4, 3), 0);
+    }
+
+    #[test]
+    fn collapse_old_tool_results_block_of_one_collapses_everything_outside_window() {
+        let mut m = memory_with_tool_results(9);
+        assert_eq!(m.collapse_old_tool_results(4, 1), 5);
+        assert_eq!(m.collapse_old_tool_results(4, 0), 0);
+    }
+
     // --- Message construction ---
 
     #[test]

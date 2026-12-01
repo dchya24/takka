@@ -100,7 +100,7 @@ fn probe_prefix_stability_with_and_without_cadenced_collapse() {
     // Block clearing alone: the prefix is rewritten only when a new block of
     // 10 results is cleared (the 31st and 41st calls), never in between.
     assert_eq!(without, vec![31, 41]);
-    // The cadenced collapse (P-06) rewrites memory one call *before* each of
-    // those boundaries, so every boundary costs two cache misses, not one.
-    assert_eq!(with_cadence, vec![30, 31, 40, 41]);
+    // The cadenced collapse (P-06) works on the same blocks as the request
+    // builder, so it adds no cache miss of its own.
+    assert_eq!(with_cadence, vec![31, 41]);
 }

@@ -99,7 +99,10 @@ impl Orchestrator {
         }
         let collapsed = {
             let mut mem = sync::lock(&self.memory);
-            mem.collapse_old_tool_results(self.keep_recent_tool_results)
+            mem.collapse_old_tool_results(
+                self.keep_recent_tool_results,
+                self.tool_result_clear_block,
+            )
         };
         if collapsed > 0 {
             tracing::debug!(collapsed, iteration, "cadenced tool-result collapse");
